@@ -1,0 +1,359 @@
+import {
+  DEFAULT_BASES,
+  DEFAULT_BENCH_PREFERENCES,
+  V1_NEW_FACTORY_BASES,
+} from '../data/defaultBases';
+import { DEFAULT_BOTANICALS } from '../data/defaultBotanicals';
+import type {
+  BackupPayload,
+  BaseLiquidItem,
+  BatchFormState,
+  BenchPreferences,
+  BotanicalItem,
+  CmvRecipeForm,
+  SavedBatch,
+  SavedCmvSheet,
+} from '../types/infusion';
+import {
+  mergeMissingFactoryBases,
+  normalizeBaseLiquidItem,
+  normalizeBatchForm,
+  normalizeBenchPreferences,
+  normalizeBotanicalItem,
+  normalizeSavedBatch,
+} from './infusionMath';
+import { normalizeCmvRecipeForm, normalizeSavedCmvSheet } from './cmvMath';
+
+export interface BenchDraft {
+  form: BatchFormState;
+  editingBatchId: string | null;
+}
+
+export interface CmvDraft {
+  form: CmvRecipeForm;
+  editingSheetId: string | null;
+}
+
+export type UiDensityPreference = 'auto' | 'compact' | 'comfortable';
+export type UiThemePreference = 'light' | 'dark' | 'system';
+
+const STORAGE_KEYS = {
+  LIBRARY: 'lagarto_botanical_library_v1',
+  BASES: 'lagarto_bases_library_v1',
+  BASES_V1_MERGED: 'lagarto_bases_v1_catalog_merged',
+  BATCHES: 'lagarto_saved_batches_v1',
+  PREFERENCES: 'lagarto_bench_preferences_v1',
+  DRAFT: 'lagarto_bench_draft_v1',
+  UI_DENSITY: 'lagarto_ui_density_v1',
+  UI_THEME: 'lagarto_ui_theme_v1',
+  CMV_SHEETS: 'lagarto_cmv_sheets_v1',
+  CMV_DRAFT: 'lagarto_cmv_draft_v1',
+} as const;
+
+export function loadUiDensityFromStorage(): UiDensityPreference {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.UI_DENSITY);
+    if (raw === 'compact' || raw === 'comfortable' || raw === 'auto') {
+      return raw;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveUiDensityToStorage(density: UiDensityPreference): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.UI_DENSITY, density);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadUiThemeFromStorage(): UiThemePreference {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.UI_THEME);
+    if (raw === 'light' || raw === 'dark' || raw === 'system') {
+      return raw;
+    }
+    return 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function saveUiThemeToStorage(theme: UiThemePreference): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.UI_THEME, theme);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadCmvSheetsFromStorage(): SavedCmvSheet[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.CMV_SHEETS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const normalized: SavedCmvSheet[] = [];
+    parsed.forEach((item, idx) => {
+      const norm = normalizeSavedCmvSheet(item, `stored-cmv-${idx + 1}`);
+      if (norm) normalized.push(norm);
+    });
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+export function saveCmvSheetsToStorage(sheets: SavedCmvSheet[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.CMV_SHEETS, JSON.stringify(sheets));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadCmvDraftFromStorage(): CmvDraft | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.CMV_DRAFT);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    if (!rec.form || typeof rec.form !== 'object') return null;
+
+    const editingSheetId =
+      typeof rec.editingSheetId === 'string' && rec.editingSheetId.trim()
+        ? rec.editingSheetId.trim()
+        : null;
+
+    return {
+      form: normalizeCmvRecipeForm(rec.form),
+      editingSheetId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCmvDraftToStorage(draft: CmvDraft): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.CMV_DRAFT, JSON.stringify(draft));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearCmvDraftFromStorage(): boolean {
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.CMV_DRAFT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadDraftFromStorage(): BenchDraft | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.DRAFT);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    if (!rec.form || typeof rec.form !== 'object') return null;
+
+    const rawForm = rec.form as Partial<BatchFormState>;
+    const normalizedForm = normalizeBatchForm(rawForm);
+    // Preserve intentionally empty liquids list when user starts empty or removes all bases
+    if (Array.isArray(rawForm.liquids) && rawForm.liquids.length === 0) {
+      normalizedForm.liquids = [];
+    }
+
+    const editingBatchId =
+      typeof rec.editingBatchId === 'string' && rec.editingBatchId.trim()
+        ? rec.editingBatchId.trim()
+        : null;
+
+    return {
+      form: normalizedForm,
+      editingBatchId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDraftToStorage(draft: BenchDraft): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.DRAFT, JSON.stringify(draft));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearDraftFromStorage(): boolean {
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.DRAFT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadPreferencesFromStorage(): BenchPreferences {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.PREFERENCES);
+    if (!raw) {
+      return { ...DEFAULT_BENCH_PREFERENCES };
+    }
+    return normalizeBenchPreferences(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_BENCH_PREFERENCES };
+  }
+}
+
+export function savePreferencesToStorage(prefs: BenchPreferences): boolean {
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEYS.PREFERENCES,
+      JSON.stringify(normalizeBenchPreferences(prefs))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadLibraryFromStorage(): BotanicalItem[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.LIBRARY);
+    if (!raw) {
+      saveLibraryToStorage(DEFAULT_BOTANICALS);
+      return [...DEFAULT_BOTANICALS];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [...DEFAULT_BOTANICALS];
+    }
+    const normalized: BotanicalItem[] = [];
+    parsed.forEach((item, idx) => {
+      const norm = normalizeBotanicalItem(item, `stored-fruit-${idx + 1}`);
+      if (norm) normalized.push(norm);
+    });
+    return normalized;
+  } catch {
+    return [...DEFAULT_BOTANICALS];
+  }
+}
+
+export function saveLibraryToStorage(items: BotanicalItem[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.LIBRARY, JSON.stringify(items));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadBasesFromStorage(): BaseLiquidItem[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.BASES);
+    if (!raw) {
+      saveBasesToStorage(DEFAULT_BASES);
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.BASES_V1_MERGED, '1');
+      } catch {
+        // ignore
+      }
+      return [...DEFAULT_BASES];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [...DEFAULT_BASES];
+    }
+    const normalized: BaseLiquidItem[] = [];
+    parsed.forEach((item, idx) => {
+      const norm = normalizeBaseLiquidItem(item, `stored-base-${idx + 1}`);
+      if (norm) normalized.push(norm);
+    });
+
+    // Safe one-time migration so existing users receive the 5 new v1.0 factory bases
+    // without losing custom bases or resurrecting bases intentionally deleted afterwards.
+    const alreadyMerged = window.localStorage.getItem(STORAGE_KEYS.BASES_V1_MERGED) === '1';
+    if (!alreadyMerged) {
+      const merged = mergeMissingFactoryBases(normalized, V1_NEW_FACTORY_BASES);
+      saveBasesToStorage(merged);
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.BASES_V1_MERGED, '1');
+      } catch {
+        // ignore
+      }
+      return merged;
+    }
+
+    return normalized;
+  } catch {
+    return [...DEFAULT_BASES];
+  }
+}
+
+export function saveBasesToStorage(items: BaseLiquidItem[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.BASES, JSON.stringify(items));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadBatchesFromStorage(): SavedBatch[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.BATCHES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const normalized: SavedBatch[] = [];
+    parsed.forEach((item, idx) => {
+      const norm = normalizeSavedBatch(item, `stored-batch-${idx + 1}`);
+      if (norm) normalized.push(norm);
+    });
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+export function saveBatchesToStorage(batches: SavedBatch[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(batches));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function buildBackupPayload(
+  library: BotanicalItem[],
+  bases: BaseLiquidItem[],
+  batches: SavedBatch[],
+  preferences?: BenchPreferences,
+  cmvSheets?: SavedCmvSheet[]
+): BackupPayload {
+  return {
+    version: 4,
+    app: 'LAGARTO',
+    exportedAt: new Date().toISOString(),
+    library,
+    bases,
+    batches,
+    ...(preferences ? { preferences: normalizeBenchPreferences(preferences) } : {}),
+    ...(cmvSheets ? { cmvSheets } : {}),
+  };
+}

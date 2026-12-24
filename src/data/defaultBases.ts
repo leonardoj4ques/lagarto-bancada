@@ -1,0 +1,167 @@
+import type {
+  BaseLiquidCategory,
+  BaseLiquidItem,
+  BatchStatus,
+  BenchPreferences,
+} from '../types/infusion';
+
+export const DEFAULT_BENCH_PREFERENCES: BenchPreferences = {
+  brandName: 'LAGARTO',
+  defaultBottleVolumeMl: '270',
+  defaultBaseId: 'base-cachaca-42',
+};
+
+export const BASE_CATEGORY_LABELS: Record<BaseLiquidCategory, string> = {
+  destilado: 'Destilado',
+  xarope: 'Xarope',
+  agua_suco: 'Água ou Suco',
+};
+
+export const BATCH_STATUS_LABELS: Record<BatchStatus, string> = {
+  macerando: 'Macerando',
+  filtrado: 'Filtrado',
+  envasado: 'Envasado',
+};
+
+export const V1_NEW_FACTORY_BASES: BaseLiquidItem[] = [
+  {
+    id: 'base-gin',
+    name: 'Gin',
+    category: 'destilado',
+    defaultAbv: 43,
+    defaultSugarGPerMl: 0,
+    notes: 'Destilado botânico clássico para infusões cítricas e herbais',
+    isFactory: true,
+  },
+  {
+    id: 'base-rum-branco',
+    name: 'Rum branco',
+    category: 'destilado',
+    defaultAbv: 40,
+    defaultSugarGPerMl: 0,
+    notes: 'Base leve de cana para frutas tropicais e especiarias',
+    isFactory: true,
+  },
+  {
+    id: 'base-whisky-bourbon',
+    name: 'Whisky / Bourbon',
+    category: 'destilado',
+    defaultAbv: 40,
+    defaultSugarGPerMl: 0,
+    notes: 'Notas amadeiradas e tostadas para frutas secas e cascas',
+    isFactory: true,
+  },
+  {
+    id: 'base-vermute',
+    name: 'Vermute / Vinho fortificado',
+    category: 'destilado',
+    defaultAbv: 17,
+    defaultSugarGPerMl: 0,
+    notes: 'Base fortificada de menor graduação para aperitivos e blends',
+    isFactory: true,
+  },
+  {
+    id: 'base-xarope-mel',
+    name: 'Xarope de mel 1:1',
+    category: 'xarope',
+    defaultAbv: 0,
+    defaultSugarGPerMl: 0.47,
+    notes: 'Proporção 1:1 por peso de mel e água (~0,47 g/ml)',
+    isFactory: true,
+  },
+];
+
+export const DEFAULT_BASES: BaseLiquidItem[] = [
+  {
+    id: 'base-cachaca-40',
+    name: 'Cachaça branca de alambique 40%',
+    category: 'destilado',
+    defaultAbv: 40,
+    defaultSugarGPerMl: 0,
+    notes: 'Padrão leve para frutas delicadas',
+    isFactory: true,
+  },
+  {
+    id: 'base-cachaca-42',
+    name: 'Cachaça branca de alambique 42%',
+    category: 'destilado',
+    defaultAbv: 42,
+    defaultSugarGPerMl: 0,
+    notes: 'Base clássica de bancada',
+    isFactory: true,
+  },
+  {
+    id: 'base-cachaca-45',
+    name: 'Cachaça branca de alambique 45%',
+    category: 'destilado',
+    defaultAbv: 45,
+    defaultSugarGPerMl: 0,
+    notes: 'Alta extração para frutas muito úmidas',
+    isFactory: true,
+  },
+  {
+    id: 'base-cachaca-armazenada',
+    name: 'Cachaça armazenada',
+    category: 'destilado',
+    defaultAbv: 40,
+    defaultSugarGPerMl: 0,
+    notes: 'Descanso em madeira / notas amadeiradas',
+    isFactory: true,
+  },
+  {
+    id: 'base-alcool-cereais',
+    name: 'Álcool de cereais',
+    category: 'destilado',
+    defaultAbv: 96,
+    defaultSugarGPerMl: 0,
+    notes: 'Ideal para tinturas e fortificação de graduação',
+    isFactory: true,
+  },
+  {
+    id: 'base-vodka-neutra',
+    name: 'Vodka neutra',
+    category: 'destilado',
+    defaultAbv: 40,
+    defaultSugarGPerMl: 0,
+    notes: 'Base neutra para destaque puro de botânicos',
+    isFactory: true,
+  },
+  ...V1_NEW_FACTORY_BASES.slice(0, 4),
+  {
+    id: 'base-agua-filtrada',
+    name: 'Água filtrada',
+    category: 'agua_suco',
+    defaultAbv: 0,
+    defaultSugarGPerMl: 0,
+    notes: 'Diluição limpa para ajuste de teor alcoólico',
+    isFactory: true,
+  },
+  {
+    id: 'base-xarope-simples',
+    name: 'Xarope simples 1:1',
+    category: 'xarope',
+    defaultAbv: 0,
+    defaultSugarGPerMl: 0.62,
+    notes: 'Proporção 1:1 em peso (~0,62 g de açúcar por ml)',
+    isFactory: true,
+  },
+  {
+    id: 'base-xarope-rico',
+    name: 'Xarope rico 2:1',
+    category: 'xarope',
+    defaultAbv: 0,
+    defaultSugarGPerMl: 0.89,
+    notes: 'Proporção 2:1 em peso (~0,89 g de açúcar por ml)',
+    isFactory: true,
+  },
+  V1_NEW_FACTORY_BASES[4],
+  {
+    id: 'base-suco-citrico',
+    name: 'Suco cítrico fresco',
+    category: 'agua_suco',
+    defaultAbv: 0,
+    defaultSugarGPerMl: 0,
+    notes: 'Limão, laranja ou bergamota espremidos na hora',
+    isFactory: true,
+  },
+];

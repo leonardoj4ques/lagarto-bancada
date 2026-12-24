@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>LAGARTO | Calculadora de Infusões</title>
+    <meta
+      name="description"
+      content="Calculadora offline de teor alcoólico estimado (% v/v), dulçor (g/L) e ficha técnica de rótulo para infusões artesanais de destilados com frutas e botânicos."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lagarto-infusoes.vercel.app/" />
+    <meta property="og:site_name" content="LAGARTO" />
+    <meta property="og:title" content="LAGARTO | Calculadora de Infusões" />
+    <meta
+      property="og:description"
+      content="Calculadora offline de teor alcoólico (% v/v), dulçor (g/L) e ficha técnica."
+    />
+    <meta property="og:image" content="https://lagarto-infusoes.vercel.app/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="LAGARTO | Calculadora de Infusões" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://lagarto-infusoes.vercel.app/" />
+    <meta name="twitter:title" content="LAGARTO | Calculadora de Infusões" />
+    <meta
+      name="twitter:description"
+      content="Calculadora offline de teor alcoólico (% v/v), dulçor (g/L) e ficha técnica."
+    />
+    <meta name="twitter:image" content="https://lagarto-infusoes.vercel.app/og-image.jpg" />
+    <meta name="theme-color" content="#F4EFE6" id="lagarto-theme-color" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="LAGARTO" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('lagarto_ui_theme_v1');
+          var isDark =
+            saved === 'dark' ||
+            (saved === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var theme = isDark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.getElementById('lagarto-theme-color');
+          if (meta) meta.setAttribute('content', isDark ? '#141210' : '#F4EFE6');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "LAGARTO | Calculadora de Infusões e CMV",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "All",
+        "inLanguage": "pt-BR",
+        "description": "Calculadora offline de teor alcoólico estimado (% v/v), dulçor (g/L), CMV de bebidas e ficha técnica para infusões artesanais e bar.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        }
+      }
+    </script>
+  </head>
+  <body class="bg-paper text-ink antialiased selection:bg-accent selection:text-accent-ink">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
