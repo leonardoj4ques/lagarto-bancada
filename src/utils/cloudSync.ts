@@ -782,6 +782,14 @@ export async function lookupBarInvite(rawCode: string): Promise<BarInvitePreview
       active: data.active === true,
     };
   } catch (err) {
+    if (
+      err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err as { code?: unknown }).code === 'permission-denied'
+    ) {
+      return null;
+    }
     handleFirestoreError(err, OperationType.GET, path);
   }
 }

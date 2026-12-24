@@ -264,6 +264,18 @@ service cloud.firestore {
     // Domain Validators (Used in BOTH create and update rules)
     // ===============================================================
 
+    function isValidPreferences(prefs) {
+      return prefs is map &&
+        hasOnlyAllowedFields(prefs, [
+          'brandName',
+          'defaultBottleVolumeMl',
+          'defaultBaseId'
+        ]) &&
+        (!('brandName' in prefs) || isBoundedString(prefs.brandName, 100)) &&
+        (!('defaultBottleVolumeMl' in prefs) || isBoundedString(prefs.defaultBottleVolumeMl, 20)) &&
+        (!('defaultBaseId' in prefs) || isBoundedString(prefs.defaultBaseId, 128));
+    }
+
     function isValidUserProfile(data, userId) {
       return hasOnlyAllowedFields(data, [
           'uid',
@@ -286,7 +298,7 @@ service cloud.firestore {
         data.uid.size() <= 128 &&
         isNonEmptyString(data.displayName, 120) &&
         isValidOptionalUrl(data, 'photoURL', 2048) &&
-        isValidMap(data.preferences, 20) &&
+        isValidPreferences(data.preferences) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -307,7 +319,7 @@ service cloud.firestore {
         ]) &&
         isValidList(data.library, 300) &&
         isValidList(data.bases, 300) &&
-        (!('preferences' in data) || isValidMap(data.preferences, 20)) &&
+        (!('preferences' in data) || isValidPreferences(data.preferences)) &&
         data.updatedBy is string &&
         data.updatedBy == request.auth.uid &&
         data.updatedBy.size() <= 128 &&
@@ -333,6 +345,71 @@ service cloud.firestore {
         data.updatedBy == request.auth.uid &&
         data.updatedBy.size() <= 128 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidBatchForm(form) {
+      return form is map &&
+        hasOnlyAllowedFields(form, [
+          'recipeName',
+          'batchCode',
+          'origin',
+          'startDate',
+          'macerationDays',
+          'bottleVolumeMl',
+          'benchNotes',
+          'liquids',
+          'fruits',
+          'sugarGrams',
+          'recoveredVolumeMl'
+        ]) &&
+        hasRequiredFields(form, ['liquids', 'fruits']) &&
+        (!('recipeName' in form) || isBoundedString(form.recipeName, 200)) &&
+        (!('batchCode' in form) || isBoundedString(form.batchCode, 64)) &&
+        (!('origin' in form) || isBoundedString(form.origin, 200)) &&
+        (!('startDate' in form) || isBoundedString(form.startDate, 32)) &&
+        (!('macerationDays' in form) || isBoundedString(form.macerationDays, 20)) &&
+        (!('bottleVolumeMl' in form) || isBoundedString(form.bottleVolumeMl, 20)) &&
+        (!('benchNotes' in form) || isBoundedString(form.benchNotes, 4000)) &&
+        isValidList(form.liquids, 50) &&
+        isValidList(form.fruits, 50) &&
+        (!('sugarGrams' in form) || isBoundedString(form.sugarGrams, 20)) &&
+        (!('recoveredVolumeMl' in form) || isBoundedString(form.recoveredVolumeMl, 20));
+    }
+
+    function isValidBatchSummary(summary) {
+      return summary is map &&
+        hasOnlyAllowedFields(summary, [
+          'estimatedAbv',
+          'roundedAbv',
+          'theoreticalTotalMl',
+          'addedSweetnessGPerL',
+          'sweetnessProfile',
+          'recoveredVolumeMl',
+          'fullBottles',
+          'remainderMl',
+          'fruitsLabel'
+        ]) &&
+        (!('estimatedAbv' in summary) || summary.estimatedAbv is number) &&
+        (!('roundedAbv' in summary) || summary.roundedAbv is number) &&
+        (!('theoreticalTotalMl' in summary) || summary.theoreticalTotalMl is number) &&
+        (!('addedSweetnessGPerL' in summary) || summary.addedSweetnessGPerL is number) &&
+        (!('sweetnessProfile' in summary) ||
+         summary.sweetnessProfile in [
+           'Seco',
+           'Levemente adocicado',
+           'Doce / Infusão adocicada',
+           'Perfil licor'
+         ]) &&
+        (!('recoveredVolumeMl' in summary) ||
+         summary.recoveredVolumeMl == null ||
+         summary.recoveredVolumeMl is number) &&
+        (!('fullBottles' in summary) ||
+         summary.fullBottles == null ||
+         summary.fullBottles is number) &&
+        (!('remainderMl' in summary) ||
+         summary.remainderMl == null ||
+         summary.remainderMl is number) &&
+        (!('fruitsLabel' in summary) || isBoundedString(summary.fruitsLabel, 500));
     }
 
     function isValidSavedBatch(data, batchId) {
@@ -366,16 +443,65 @@ service cloud.firestore {
          data.predictedFilterDateIso == null ||
          isBoundedString(data.predictedFilterDateIso, 32)) &&
         (!('benchNotes' in data) || isBoundedString(data.benchNotes, 4000)) &&
-        isValidMap(data.form, 25) &&
-        'liquids' in data.form &&
-        isValidList(data.form.liquids, 50) &&
-        'fruits' in data.form &&
-        isValidList(data.form.fruits, 50) &&
-        isValidMap(data.summary, 20) &&
+        isValidBatchForm(data.form) &&
+        isValidBatchSummary(data.summary) &&
         data.updatedBy is string &&
         data.updatedBy == request.auth.uid &&
         data.updatedBy.size() <= 128 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidPreBatchForm(form) {
+      return form is map &&
+        hasOnlyAllowedFields(form, [
+          'name',
+          'method',
+          'glass',
+          'ice',
+          'garnish',
+          'ingredients',
+          'targetMode',
+          'bottleVolumeMl',
+          'bottleCount',
+          'roundingMode',
+          'targetServings',
+          'dilutionPercent',
+          'notes'
+        ]) &&
+        hasRequiredFields(form, ['ingredients']) &&
+        (!('name' in form) || isBoundedString(form.name, 200)) &&
+        (!('method' in form) || isBoundedString(form.method, 100)) &&
+        (!('glass' in form) || isBoundedString(form.glass, 100)) &&
+        (!('ice' in form) || isBoundedString(form.ice, 100)) &&
+        (!('garnish' in form) || isBoundedString(form.garnish, 200)) &&
+        isValidList(form.ingredients, 60) &&
+        (!('targetMode' in form) || form.targetMode in ['bottle', 'servings']) &&
+        (!('bottleVolumeMl' in form) || isBoundedString(form.bottleVolumeMl, 20)) &&
+        (!('bottleCount' in form) || isBoundedString(form.bottleCount, 20)) &&
+        (!('roundingMode' in form) || form.roundingMode in ['exact_bottle', 'whole_servings']) &&
+        (!('targetServings' in form) || isBoundedString(form.targetServings, 20)) &&
+        (!('dilutionPercent' in form) || isBoundedString(form.dilutionPercent, 20)) &&
+        (!('notes' in form) || isBoundedString(form.notes, 4000));
+    }
+
+    function isValidPreBatchSummary(summary) {
+      return summary is map &&
+        hasOnlyAllowedFields(summary, [
+          'totalPreBatchVolumeMl',
+          'servingsCount',
+          'preBatchPourPerDrinkMl',
+          'bottleVolumeMl',
+          'freshCount',
+          'estimatedPreBatchAbv'
+        ]) &&
+        (!('totalPreBatchVolumeMl' in summary) || summary.totalPreBatchVolumeMl is number) &&
+        (!('servingsCount' in summary) || summary.servingsCount is number) &&
+        (!('preBatchPourPerDrinkMl' in summary) || summary.preBatchPourPerDrinkMl is number) &&
+        (!('bottleVolumeMl' in summary) || summary.bottleVolumeMl is number) &&
+        (!('freshCount' in summary) || summary.freshCount is number) &&
+        (!('estimatedPreBatchAbv' in summary) ||
+         summary.estimatedPreBatchAbv == null ||
+         summary.estimatedPreBatchAbv is number);
     }
 
     function isValidSavedPreBatch(data, recipeId) {
@@ -400,14 +526,67 @@ service cloud.firestore {
         data.id.size() > 0 &&
         data.id.size() <= 128 &&
         isNonEmptyString(data.savedAt, 64) &&
-        isValidMap(data.form, 25) &&
-        'ingredients' in data.form &&
-        isValidList(data.form.ingredients, 60) &&
-        isValidMap(data.summary, 20) &&
+        isValidPreBatchForm(data.form) &&
+        isValidPreBatchSummary(data.summary) &&
         data.updatedBy is string &&
         data.updatedBy == request.auth.uid &&
         data.updatedBy.size() <= 128 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidCmvForm(form) {
+      return form is map &&
+        hasOnlyAllowedFields(form, [
+          'mode',
+          'name',
+          'category',
+          'ingredients',
+          'packagingCostBrl',
+          'packagingCostScope',
+          'yieldServings',
+          'yieldVolumeMl',
+          'salePriceBrl',
+          'targetCmvPercent',
+          'notes'
+        ]) &&
+        hasRequiredFields(form, ['ingredients']) &&
+        (!('mode' in form) || form.mode in ['drinque', 'infusao']) &&
+        (!('name' in form) || isBoundedString(form.name, 200)) &&
+        (!('category' in form) || isBoundedString(form.category, 100)) &&
+        isValidList(form.ingredients, 60) &&
+        (!('packagingCostBrl' in form) || isBoundedString(form.packagingCostBrl, 20)) &&
+        (!('packagingCostScope' in form) || form.packagingCostScope in ['per_unit', 'total']) &&
+        (!('yieldServings' in form) || isBoundedString(form.yieldServings, 20)) &&
+        (!('yieldVolumeMl' in form) || isBoundedString(form.yieldVolumeMl, 20)) &&
+        (!('salePriceBrl' in form) || isBoundedString(form.salePriceBrl, 20)) &&
+        (!('targetCmvPercent' in form) || isBoundedString(form.targetCmvPercent, 20)) &&
+        (!('notes' in form) || isBoundedString(form.notes, 4000));
+    }
+
+    function isValidCmvSummary(summary) {
+      return summary is map &&
+        hasOnlyAllowedFields(summary, [
+          'totalBatchCostBrl',
+          'costPerServingBrl',
+          'salePriceBrl',
+          'cmvPercent',
+          'grossProfitBrl',
+          'suggestedPriceBrl',
+          'healthLabel',
+          'yieldVolumeMl',
+          'costPerLiterBrl'
+        ]) &&
+        (!('totalBatchCostBrl' in summary) || summary.totalBatchCostBrl is number) &&
+        (!('costPerServingBrl' in summary) || summary.costPerServingBrl is number) &&
+        (!('salePriceBrl' in summary) || summary.salePriceBrl is number) &&
+        (!('cmvPercent' in summary) || summary.cmvPercent == null || summary.cmvPercent is number) &&
+        (!('grossProfitBrl' in summary) || summary.grossProfitBrl == null || summary.grossProfitBrl is number) &&
+        (!('suggestedPriceBrl' in summary) || summary.suggestedPriceBrl == null || summary.suggestedPriceBrl is number) &&
+        (!('healthLabel' in summary) ||
+         summary.healthLabel == null ||
+         summary.healthLabel in ['Ótimo', 'Saudável', 'Atenção']) &&
+        (!('yieldVolumeMl' in summary) || summary.yieldVolumeMl is number) &&
+        (!('costPerLiterBrl' in summary) || summary.costPerLiterBrl == null || summary.costPerLiterBrl is number);
     }
 
     function isValidSavedCmv(data, sheetId) {
@@ -432,10 +611,8 @@ service cloud.firestore {
         data.id.size() > 0 &&
         data.id.size() <= 128 &&
         isNonEmptyString(data.savedAt, 64) &&
-        isValidMap(data.form, 25) &&
-        'ingredients' in data.form &&
-        isValidList(data.form.ingredients, 60) &&
-        isValidMap(data.summary, 20) &&
+        isValidCmvForm(data.form) &&
+        isValidCmvSummary(data.summary) &&
         data.updatedBy is string &&
         data.updatedBy == request.auth.uid &&
         data.updatedBy.size() <= 128 &&
@@ -753,7 +930,10 @@ service cloud.firestore {
 
     match /barInvites/{inviteCode} {
       allow list: if false;
-      allow get: if isAuthenticated();
+      allow get: if isAuthenticated() &&
+        (resource == null ||
+         resource.data.active == true ||
+         ('barId' in resource.data && isBarAdmin(resource.data.barId)));
       allow create: if isAuthenticated() &&
         isValidBarInvite(request.resource.data, inviteCode) &&
         request.resource.data.createdBy == request.auth.uid &&
