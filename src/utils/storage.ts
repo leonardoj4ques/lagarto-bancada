@@ -2,6 +2,7 @@ import {
   DEFAULT_BASES,
   DEFAULT_BENCH_PREFERENCES,
   V1_NEW_FACTORY_BASES,
+  V2_NEW_FACTORY_BASES,
 } from '../data/defaultBases';
 import { DEFAULT_BOTANICALS } from '../data/defaultBotanicals';
 import type {
@@ -50,6 +51,7 @@ const STORAGE_KEYS = {
   LIBRARY: 'lagarto_botanical_library_v1',
   BASES: 'lagarto_bases_library_v1',
   BASES_V1_MERGED: 'lagarto_bases_v1_catalog_merged',
+  BASES_V2_MERGED: 'lagarto_bases_v2_catalog_merged',
   BATCHES: 'lagarto_saved_batches_v1',
   PREFERENCES: 'lagarto_bench_preferences_v1',
   DRAFT: 'lagarto_bench_draft_v1',
@@ -280,6 +282,7 @@ export function loadBasesFromStorage(): BaseLiquidItem[] {
       saveBasesToStorage(DEFAULT_BASES);
       try {
         window.localStorage.setItem(STORAGE_KEYS.BASES_V1_MERGED, '1');
+        window.localStorage.setItem(STORAGE_KEYS.BASES_V2_MERGED, '1');
       } catch {
         // ignore
       }
@@ -295,21 +298,38 @@ export function loadBasesFromStorage(): BaseLiquidItem[] {
       if (norm) normalized.push(norm);
     });
 
-    // Safe one-time migration so existing users receive the 5 new v1.0 factory bases
+    // Safe one-time catalog migrations so existing users receive new factory bases
     // without losing custom bases or resurrecting bases intentionally deleted afterwards.
-    const alreadyMerged = window.localStorage.getItem(STORAGE_KEYS.BASES_V1_MERGED) === '1';
-    if (!alreadyMerged) {
-      const merged = mergeMissingFactoryBases(normalized, V1_NEW_FACTORY_BASES);
-      saveBasesToStorage(merged);
+    let current = normalized;
+    let changed = false;
+
+    const alreadyMergedV1 = window.localStorage.getItem(STORAGE_KEYS.BASES_V1_MERGED) === '1';
+    if (!alreadyMergedV1) {
+      current = mergeMissingFactoryBases(current, V1_NEW_FACTORY_BASES);
+      changed = true;
       try {
         window.localStorage.setItem(STORAGE_KEYS.BASES_V1_MERGED, '1');
       } catch {
         // ignore
       }
-      return merged;
     }
 
-    return normalized;
+    const alreadyMergedV2 = window.localStorage.getItem(STORAGE_KEYS.BASES_V2_MERGED) === '1';
+    if (!alreadyMergedV2) {
+      current = mergeMissingFactoryBases(current, V2_NEW_FACTORY_BASES);
+      changed = true;
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.BASES_V2_MERGED, '1');
+      } catch {
+        // ignore
+      }
+    }
+
+    if (changed) {
+      saveBasesToStorage(current);
+    }
+
+    return current;
   } catch {
     return [...DEFAULT_BASES];
   }

@@ -26,6 +26,7 @@ import {
   DEFAULT_BASES,
   DEFAULT_BENCH_PREFERENCES,
   V1_NEW_FACTORY_BASES,
+  V2_NEW_FACTORY_BASES,
 } from '../data/defaultBases';
 
 test('parseLocaleNumber handles pt-BR comma, dot, empty, and invalid values', () => {
@@ -223,7 +224,8 @@ test('calculateInfusion prevents division by zero, negative values, and NaN', ()
 
 test('backward compatibility normalizes v1 form & v1 backup JSON without new fields', () => {
   assert.equal(DEFAULT_BOTANICALS.length, 15);
-  assert.equal(DEFAULT_BASES.length, 15);
+  assert.equal(DEFAULT_BASES.length, 53);
+  assert.equal(new Set(DEFAULT_BASES.map((b) => b.id)).size, DEFAULT_BASES.length);
   assert.ok(DEFAULT_BOTANICALS.every((b) => b.defaultUsablePulp === 100));
 
   const v1Form = normalizeBatchForm({
@@ -274,7 +276,7 @@ test('backward compatibility normalizes v1 form & v1 backup JSON without new fie
   assert.equal(parsed.ok, true);
   if (parsed.ok) {
     assert.equal(parsed.data.library[0].defaultUsablePulp, 100);
-    assert.equal(parsed.data.bases.length, 15);
+    assert.equal(parsed.data.bases.length, DEFAULT_BASES.length);
     assert.equal(parsed.data.preferences, undefined);
     assert.equal(parsed.data.batches[0].form.recipeName, '');
     assert.equal(parsed.data.batches[0].status, 'macerando');
@@ -437,9 +439,10 @@ test('v1.0 bench preferences customize new batches without mutating defaults and
   assert.equal(resolveBrandName('Bar da Praça'), 'Bar da Praça');
 });
 
-test('mergeMissingFactoryBases appends only missing v1.0 factory bases without duplicating or overwriting custom items', () => {
+test('mergeMissingFactoryBases appends only missing factory bases without duplicating or overwriting custom items', () => {
   const v1Ids = new Set(V1_NEW_FACTORY_BASES.map((b) => b.id));
-  const legacyBases = DEFAULT_BASES.filter((b) => !v1Ids.has(b.id)).map((b) =>
+  const v2Ids = new Set(V2_NEW_FACTORY_BASES.map((b) => b.id));
+  const legacyBases = DEFAULT_BASES.filter((b) => !v1Ids.has(b.id) && !v2Ids.has(b.id)).map((b) =>
     b.id === 'base-cachaca-42' ? { ...b, name: 'Minha Cachaça 42%' } : b
   );
   assert.equal(legacyBases.length, 10);
@@ -460,6 +463,13 @@ test('mergeMissingFactoryBases appends only missing v1.0 factory bases without d
   // Re-running merge is idempotent
   const mergedAgain = mergeMissingFactoryBases(merged, V1_NEW_FACTORY_BASES);
   assert.equal(mergedAgain.length, 16);
+
+  // Merging v2 bar catalog appends all 38 new items cleanly without duplicates
+  const mergedV2 = mergeMissingFactoryBases(mergedAgain, V2_NEW_FACTORY_BASES);
+  assert.equal(mergedV2.length, 54);
+  assert.ok(mergedV2.some((b) => b.id === 'base-campari' && b.defaultAbv === 28.5));
+  assert.ok(mergedV2.some((b) => b.id === 'base-tequila-blanco' && b.defaultAbv === 38));
+  assert.equal(mergeMissingFactoryBases(mergedV2, V2_NEW_FACTORY_BASES).length, 54);
 });
 
 test('v1.0 recipeName and custom brandName appear in sheets, search, and v3 backup JSON', () => {

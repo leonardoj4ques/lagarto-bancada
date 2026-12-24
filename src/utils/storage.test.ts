@@ -236,3 +236,36 @@ test('Pre-Batch draft and recipes persist cleanly and survive v5 backup round-tr
     assert.equal(parsed.data.preBatchRecipes?.[0].summary.freshCount, 2);
   }
 });
+
+test('loadBasesFromStorage merges v2 bar bases once without overwriting custom items or resurrecting deletions', async () => {
+  const storageMod = await import('./storage');
+  const { DEFAULT_BASES, V2_NEW_FACTORY_BASES } = await import('../data/defaultBases');
+  installMockLocalStorage();
+
+  const v2Ids = new Set(V2_NEW_FACTORY_BASES.map((b) => b.id));
+  const preV2Bases = DEFAULT_BASES.filter((b) => !v2Ids.has(b.id));
+  const customItem = {
+    id: 'custom-bar-1',
+    name: 'Bourbon de banana da casa',
+    category: 'destilado' as const,
+    defaultAbv: 38,
+    defaultSugarGPerMl: 0,
+    purchasePriceBrl: 120,
+    purchasePackageSize: 750,
+  };
+  storageMod.saveBasesToStorage([...preV2Bases, customItem]);
+  window.localStorage.setItem('lagarto_bases_v1_catalog_merged', '1');
+
+  const migrated = storageMod.loadBasesFromStorage();
+  assert.equal(migrated.length, 54);
+  assert.ok(migrated.some((b) => b.id === 'custom-bar-1' && b.purchasePriceBrl === 120));
+  assert.ok(migrated.some((b) => b.id === 'base-aperol'));
+  assert.ok(migrated.some((b) => b.id === 'base-vinagre-maca'));
+
+  // Deleting an item afterwards should not be resurrected on next load
+  const withoutAperol = migrated.filter((b) => b.id !== 'base-aperol');
+  storageMod.saveBasesToStorage(withoutAperol);
+  const reloaded = storageMod.loadBasesFromStorage();
+  assert.equal(reloaded.length, 53);
+  assert.equal(reloaded.some((b) => b.id === 'base-aperol'), false);
+});
