@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyAe36mqGABKlLJcmzstCQdCi-3GhiNG7_U",
+  "appId": "1:294323208302:web:aa0df2155c79bcf284667f",
+  "authDomain": "startup-backup-p8spf.firebaseapp.com",
+  "messagingSenderId": "294323208302",
+  "projectId": "startup-backup-p8spf",
+  "projectNumber": "294323208302",
+  "storageBucket": "startup-backup-p8spf.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "lagarto-bancada-db"
+}

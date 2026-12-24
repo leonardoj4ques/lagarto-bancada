@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Archive,
   BookOpen,
+  Building2,
   Calculator,
+  Cloud,
   Coins,
   FlaskRound,
+  Lock,
   Moon,
   RotateCcw,
   Settings,
   Sun,
   Undo2,
+  User as UserIcon,
   WifiOff,
 } from 'lucide-react';
+import { auth, signInWithGoogle, signOutUser } from './firebase';
 import { DEFAULT_BASES } from './data/defaultBases';
 import { DEFAULT_BOTANICALS } from './data/defaultBotanicals';
 import type {
@@ -31,11 +37,40 @@ import type {
   SavedPreBatchRecipe,
 } from './types/infusion';
 import {
+  canAccessWorkspaceCmv,
+  type ActiveWorkspaceSelection,
+  type BarMemberRole,
+  type BarWorkspace,
+  type CloudSyncStatus,
+} from './types/workspace';
+import {
   buildCmvFromInfusionBatch,
   calculateCmv,
   createInitialCmvForm,
   normalizeCmvRecipeForm,
 } from './utils/cmvMath';
+import {
+  createBarWorkspace,
+  deleteBatchInCloud,
+  deleteCmvSheetInCloud,
+  deletePreBatchInCloud,
+  ensureUserProfile,
+  joinBarWithInvite,
+  leaveBarWorkspace,
+  migrateLocalDataToCloud,
+  removeBarMember,
+  rotateBarInviteCode,
+  saveUserPreferencesToCloud,
+  selectionToCloudScope,
+  subscribeUserBars,
+  subscribeWorkspaceData,
+  syncCatalogToCloud,
+  updateBarMemberRole,
+  updateBarSettings,
+  upsertBatchInCloud,
+  upsertCmvSheetInCloud,
+  upsertPreBatchInCloud,
+} from './utils/cloudSync';
 import {
   buildCmvFromPreBatch,
   buildSavedPreBatchRecipe,
@@ -64,6 +99,7 @@ import {
   loadPreferencesFromStorage,
   loadUiDensityFromStorage,
   loadUiThemeFromStorage,
+  loadWorkspaceSelectionFromStorage,
   saveBasesToStorage,
   saveBatchesToStorage,
   saveCmvDraftToStorage,
@@ -75,6 +111,7 @@ import {
   savePreferencesToStorage,
   saveUiDensityToStorage,
   saveUiThemeToStorage,
+  saveWorkspaceSelectionToStorage,
   type UiDensityPreference,
   type UiThemePreference,
 } from './utils/storage';
@@ -94,6 +131,7 @@ import { PreBatchTab } from './components/PreBatchTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SavedBatchesTab } from './components/SavedBatchesTab';
 import { SettingsAboutModal } from './components/SettingsAboutModal';
+import { WorkspaceModal } from './components/WorkspaceModal';
 
 const STORAGE_WRITE_ERROR_MESSAGE =
   'Não foi possível salvar os dados neste navegador. Verifique o espaço disponível ou o modo privado.';
@@ -229,8 +267,24 @@ export default function App() {
   const [justSavedPreBatch, setJustSavedPreBatch] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  // Optional Google Auth + Cloud Sync + Team/Bar state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [showExternalSignInLink, setShowExternalSignInLink] = useState(false);
+  const [workspaceSelection, setWorkspaceSelection] = useState<ActiveWorkspaceSelection>(() =>
+    loadWorkspaceSelectionFromStorage()
+  );
+  const [userBars, setUserBars] = useState<BarWorkspace[]>([]);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('local');
+  const [localRecordCount, setLocalRecordCount] = useState<number>(
+    () =>
+      initial.batches.length + initial.preBatchRecipes.length + initial.cmvSheets.length
+  );
 
   const adaptiveLayout = useAdaptiveLayout(uiDensity);
   const resolvedTheme = useTheme(uiTheme);
@@ -429,6 +483,402 @@ export default function App() {
     };
   }, []);
 
+  const activeBar = useMemo(
+    () =>
+      workspaceSelection.kind === 'bar'
+        ? userBars.find((b) => b.id === workspaceSelection.barId) ?? null
+        : null,
+    [workspaceSelection, userBars]
+  );
+
+  const cloudScope = useMemo(
+    () => selectionToCloudScope(workspaceSelection, authUser?.uid ?? null),
+    [workspaceSelection, authUser]
+  );
+
+  const canAccessCmv = useMemo(
+    () => canAccessWorkspaceCmv(workspaceSelection, activeBar, authUser?.uid ?? null),
+    [workspaceSelection, activeBar, authUser]
+  );
+
+  const visibleLibrary = useMemo(
+    () =>
+      canAccessCmv
+        ? library
+        : library.map((item) => ({
+            ...item,
+            purchasePriceBrl: undefined,
+            purchasePackageSize: undefined,
+          })),
+    [library, canAccessCmv]
+  );
+
+  const visibleBases = useMemo(
+    () =>
+      canAccessCmv
+        ? bases
+        : bases.map((item) => ({
+            ...item,
+            purchasePriceBrl: undefined,
+            purchasePackageSize: undefined,
+          })),
+    [bases, canAccessCmv]
+  );
+
+  const reloadLocalWorkspaceIntoState = useCallback(() => {
+    const localLib = loadLibraryFromStorage();
+    const localBases = loadBasesFromStorage();
+    const localPrefs = loadPreferencesFromStorage();
+    const localBatches = loadBatchesFromStorage();
+    const localPb = loadPreBatchRecipesFromStorage();
+    const localCmv = loadCmvSheetsFromStorage();
+    setLibrary(localLib);
+    setBases(localBases);
+    setPreferences(localPrefs);
+    setBatches(localBatches);
+    setPreBatchRecipes(localPb);
+    setCmvSheets(localCmv);
+    setEditingBatchId(null);
+    setEditingPreBatchId(null);
+    setEditingCmvId(null);
+    setLocalRecordCount(localBatches.length + localPb.length + localCmv.length);
+  }, []);
+
+  // Firebase Auth listener
+  const prefsRef = useRef(preferences);
+  prefsRef.current = preferences;
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  const basesRef = useRef(bases);
+  basesRef.current = bases;
+  const seededPersonalRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthLoading(false);
+      if (user) {
+        setSignInError(null);
+        setShowExternalSignInLink(false);
+        void ensureUserProfile(user, prefsRef.current).catch(() => {
+          // Handled via structured error log
+        });
+        setWorkspaceSelection((prev) => {
+          if (prev.kind === 'local') {
+            const next: ActiveWorkspaceSelection = { kind: 'personal' };
+            saveWorkspaceSelectionToStorage(next);
+            return next;
+          }
+          return prev;
+        });
+      } else {
+        seededPersonalRef.current = null;
+        setUserBars([]);
+        setSyncStatus('local');
+        setWorkspaceSelection({ kind: 'local' });
+        reloadLocalWorkspaceIntoState();
+      }
+    });
+    return () => unsub();
+  }, [reloadLocalWorkspaceIntoState]);
+
+  // Subscribe to Bars the authenticated user belongs to
+  useEffect(() => {
+    if (!authUser) {
+      setUserBars([]);
+      return;
+    }
+    const unsub = subscribeUserBars(
+      authUser.uid,
+      (barsList) => {
+        setUserBars(barsList);
+        setWorkspaceSelection((prev) => {
+          if (prev.kind === 'bar' && !barsList.some((b) => b.id === prev.barId)) {
+            const fallback: ActiveWorkspaceSelection = { kind: 'personal' };
+            saveWorkspaceSelectionToStorage(fallback);
+            return fallback;
+          }
+          return prev;
+        });
+      },
+      () => {
+        setSyncStatus(isOnline ? 'error' : 'offline');
+      }
+    );
+    return () => unsub();
+  }, [authUser, isOnline]);
+
+  // Subscribe to active Cloud Workspace (Personal or Bar)
+  useEffect(() => {
+    if (!cloudScope) {
+      setSyncStatus('local');
+      return;
+    }
+    setSyncStatus(isOnline ? 'connecting' : 'offline');
+
+    const unsub = subscribeWorkspaceData(cloudScope, canAccessCmv, {
+      onCatalog: ({ library: cloudLib, bases: cloudBases, preferences: cloudPrefs, exists }) => {
+        if (!exists && cloudScope.kind === 'personal' && seededPersonalRef.current !== cloudScope.uid) {
+          seededPersonalRef.current = cloudScope.uid;
+          void syncCatalogToCloud(
+            cloudScope,
+            libraryRef.current,
+            basesRef.current,
+            prefsRef.current,
+            canAccessCmv
+          ).catch(() => {
+            setSyncStatus('error');
+          });
+          return;
+        }
+        if (cloudLib && cloudLib.length > 0) setLibrary(cloudLib);
+        if (cloudBases && cloudBases.length > 0) setBases(cloudBases);
+        if (cloudPrefs) setPreferences(cloudPrefs);
+        setSyncStatus(isOnline ? 'synced' : 'offline');
+      },
+      onBatches: (cloudBatches) => {
+        setBatches(cloudBatches);
+        setSyncStatus(isOnline ? 'synced' : 'offline');
+      },
+      onPreBatchRecipes: (cloudRecipes) => {
+        setPreBatchRecipes(cloudRecipes);
+        setSyncStatus(isOnline ? 'synced' : 'offline');
+      },
+      onCmvSheets: (cloudSheets) => {
+        setCmvSheets(cloudSheets);
+      },
+      onError: () => {
+        setSyncStatus(isOnline ? 'error' : 'offline');
+      },
+    });
+
+    return () => unsub();
+  }, [cloudScope, canAccessCmv, isOnline]);
+
+  // Cloud-aware persistence helpers
+  const persistCatalog = (
+    nextLib: BotanicalItem[],
+    nextBases: BaseLiquidItem[],
+    nextPrefs: BenchPreferences
+  ): boolean => {
+    if (cloudScope) {
+      void syncCatalogToCloud(cloudScope, nextLib, nextBases, nextPrefs, canAccessCmv).catch(() => {
+        showSnackbar('Não foi possível sincronizar a biblioteca na nuvem.');
+      });
+      if (cloudScope.kind === 'personal') {
+        void saveUserPreferencesToCloud(cloudScope.uid, nextPrefs).catch(() => {
+          // logged
+        });
+      }
+      return true;
+    }
+    return (
+      saveLibraryToStorage(nextLib) &&
+      saveBasesToStorage(nextBases) &&
+      savePreferencesToStorage(nextPrefs)
+    );
+  };
+
+  const persistBatchUpsert = (nextBatches: SavedBatch[], record: SavedBatch): boolean => {
+    if (cloudScope) {
+      void upsertBatchInCloud(cloudScope, record).catch(() => {
+        showSnackbar('Não foi possível sincronizar o lote na nuvem.');
+      });
+      return true;
+    }
+    const ok = saveBatchesToStorage(nextBatches);
+    if (ok) {
+      setLocalRecordCount(
+        nextBatches.length + loadPreBatchRecipesFromStorage().length + loadCmvSheetsFromStorage().length
+      );
+    }
+    return ok;
+  };
+
+  const persistBatchDelete = (nextBatches: SavedBatch[], id: string): boolean => {
+    if (cloudScope) {
+      void deleteBatchInCloud(cloudScope, id).catch(() => {
+        showSnackbar('Não foi possível excluir o lote na nuvem.');
+      });
+      return true;
+    }
+    return saveBatchesToStorage(nextBatches);
+  };
+
+  const persistPreBatchUpsert = (
+    nextRecipes: SavedPreBatchRecipe[],
+    record: SavedPreBatchRecipe
+  ): boolean => {
+    if (cloudScope) {
+      void upsertPreBatchInCloud(cloudScope, record).catch(() => {
+        showSnackbar('Não foi possível sincronizar o pré-batch na nuvem.');
+      });
+      return true;
+    }
+    const ok = savePreBatchRecipesToStorage(nextRecipes);
+    if (ok) {
+      setLocalRecordCount(
+        loadBatchesFromStorage().length + nextRecipes.length + loadCmvSheetsFromStorage().length
+      );
+    }
+    return ok;
+  };
+
+  const persistPreBatchDelete = (nextRecipes: SavedPreBatchRecipe[], id: string): boolean => {
+    if (cloudScope) {
+      void deletePreBatchInCloud(cloudScope, id).catch(() => {
+        showSnackbar('Não foi possível excluir o pré-batch na nuvem.');
+      });
+      return true;
+    }
+    return savePreBatchRecipesToStorage(nextRecipes);
+  };
+
+  const persistCmvUpsert = (nextSheets: SavedCmvSheet[], record: SavedCmvSheet): boolean => {
+    if (cloudScope) {
+      void upsertCmvSheetInCloud(cloudScope, record).catch(() => {
+        showSnackbar('Sem permissão ou erro ao sincronizar CMV na nuvem.');
+      });
+      return true;
+    }
+    const ok = saveCmvSheetsToStorage(nextSheets);
+    if (ok) {
+      setLocalRecordCount(
+        loadBatchesFromStorage().length + loadPreBatchRecipesFromStorage().length + nextSheets.length
+      );
+    }
+    return ok;
+  };
+
+  const persistCmvDelete = (nextSheets: SavedCmvSheet[], id: string): boolean => {
+    if (cloudScope) {
+      void deleteCmvSheetInCloud(cloudScope, id).catch(() => {
+        showSnackbar('Sem permissão ou erro ao excluir CMV na nuvem.');
+      });
+      return true;
+    }
+    return saveCmvSheetsToStorage(nextSheets);
+  };
+
+  // Auth & Workspace modal handlers
+  const handleGoogleSignIn = async () => {
+    setSignInError(null);
+    setShowExternalSignInLink(false);
+    const outcome = await signInWithGoogle();
+    if (!outcome.ok) {
+      if (outcome.errorMessage) setSignInError(outcome.errorMessage);
+      if (outcome.needsExternalBrowser) setShowExternalSignInLink(true);
+      return;
+    }
+    showSnackbar(`Bem-vindo, ${outcome.user?.displayName || 'bartender'}! Sincronização ativa.`);
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    saveWorkspaceSelectionToStorage({ kind: 'local' });
+    setWorkspaceOpen(false);
+    showSnackbar('Você saiu da conta. Modo local ativo neste aparelho.');
+  };
+
+  const handleSelectWorkspace = (next: ActiveWorkspaceSelection) => {
+    setWorkspaceSelection(next);
+    saveWorkspaceSelectionToStorage(next);
+    setEditingBatchId(null);
+    setEditingPreBatchId(null);
+    setEditingCmvId(null);
+    if (next.kind === 'local') {
+      reloadLocalWorkspaceIntoState();
+      showSnackbar('Modo local ativado (dados apenas neste aparelho).');
+    } else if (next.kind === 'personal') {
+      showSnackbar('Espaço pessoal na nuvem selecionado.');
+    } else {
+      const targetBar = userBars.find((b) => b.id === next.barId);
+      showSnackbar(`Bar "${targetBar?.name || 'Equipe'}" selecionado.`);
+    }
+  };
+
+  const handleMigrateLocalToActive = async () => {
+    if (!cloudScope) return;
+    const localSnapshot = {
+      library: loadLibraryFromStorage(),
+      bases: loadBasesFromStorage(),
+      preferences: loadPreferencesFromStorage(),
+      batches: loadBatchesFromStorage(),
+      preBatchRecipes: loadPreBatchRecipesFromStorage(),
+      cmvSheets: loadCmvSheetsFromStorage(),
+    };
+    await migrateLocalDataToCloud(cloudScope, localSnapshot, canAccessCmv);
+    showSnackbar('Dados locais enviados para o espaço ativo na nuvem!');
+  };
+
+  const handleCreateBar = async (barName: string, allowTeamCmv: boolean) => {
+    if (!authUser) return;
+    const created = await createBarWorkspace(
+      authUser.uid,
+      authUser.displayName || 'Admin',
+      barName,
+      allowTeamCmv,
+      { library, bases, preferences }
+    );
+    const nextSel: ActiveWorkspaceSelection = { kind: 'bar', barId: created.id };
+    setWorkspaceSelection(nextSel);
+    saveWorkspaceSelectionToStorage(nextSel);
+    showSnackbar(`Bar "${created.name}" criado! Código de convite: ${created.inviteCode}`);
+  };
+
+  const handleJoinBar = async (code: string) => {
+    if (!authUser) return;
+    const joined = await joinBarWithInvite(
+      code,
+      authUser.uid,
+      authUser.displayName || 'Bartender'
+    );
+    const nextSel: ActiveWorkspaceSelection = { kind: 'bar', barId: joined.barId };
+    setWorkspaceSelection(nextSel);
+    saveWorkspaceSelectionToStorage(nextSel);
+    showSnackbar(`Você entrou no bar "${joined.barName}"!`);
+  };
+
+  const handleToggleBarTeamCmv = async (barId: string, allow: boolean) => {
+    await updateBarSettings(barId, { allowTeamCmv: allow });
+    showSnackbar(
+      allow
+        ? 'CMV e preços liberados para toda a equipe deste bar.'
+        : 'CMV e preços restritos aos Admins deste bar.'
+    );
+  };
+
+  const handleRotateBarInvite = async (bar: BarWorkspace) => {
+    if (!authUser) return;
+    const newCode = await rotateBarInviteCode(bar, authUser.uid);
+    showSnackbar(`Novo código gerado: ${newCode} (o anterior foi invalidado).`);
+  };
+
+  const handleChangeMemberRole = async (
+    barId: string,
+    targetUid: string,
+    role: BarMemberRole
+  ) => {
+    await updateBarMemberRole(barId, targetUid, role);
+    showSnackbar(
+      role === 'admin' ? 'Membro promovido a Admin.' : 'Membro alterado para Bartender.'
+    );
+  };
+
+  const handleRemoveMember = async (barId: string, targetUid: string) => {
+    await removeBarMember(barId, targetUid);
+    showSnackbar('Membro removido do bar.');
+  };
+
+  const handleLeaveBar = async (barId: string) => {
+    if (!authUser) return;
+    await leaveBarWorkspace(barId, authUser.uid);
+    const fallback: ActiveWorkspaceSelection = { kind: 'personal' };
+    setWorkspaceSelection(fallback);
+    saveWorkspaceSelectionToStorage(fallback);
+    showSnackbar('Você saiu do bar. Voltando ao seu espaço pessoal.');
+  };
+
   // Theme & Density handlers
   const handleChangeUiDensity = (next: UiDensityPreference) => {
     setUiDensity(next);
@@ -453,7 +903,7 @@ export default function App() {
   const handleAddBotanical = (item: BotanicalItem) => {
     const next = [item, ...library];
     setLibrary(next);
-    if (!saveLibraryToStorage(next)) {
+    if (!persistCatalog(next, bases, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -461,9 +911,20 @@ export default function App() {
   };
 
   const handleUpdateBotanical = (updated: BotanicalItem) => {
-    const next = library.map((b) => (b.id === updated.id ? updated : b));
+    const next = library.map((b) => {
+      if (b.id !== updated.id) return b;
+      // Preserve admin purchase prices if a non-CMV bartender edits botanical metadata
+      if (!canAccessCmv) {
+        return {
+          ...updated,
+          purchasePriceBrl: b.purchasePriceBrl,
+          purchasePackageSize: b.purchasePackageSize,
+        };
+      }
+      return updated;
+    });
     setLibrary(next);
-    if (!saveLibraryToStorage(next)) {
+    if (!persistCatalog(next, bases, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -476,7 +937,7 @@ export default function App() {
     const removed = library[idx];
     const next = library.filter((b) => b.id !== id);
     setLibrary(next);
-    if (!saveLibraryToStorage(next)) {
+    if (!persistCatalog(next, bases, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -489,7 +950,7 @@ export default function App() {
           if (curr.some((b) => b.id === removed.id)) return curr;
           const restored = [...curr];
           restored.splice(Math.min(idx, restored.length), 0, removed);
-          if (!saveLibraryToStorage(restored)) {
+          if (!persistCatalog(restored, basesRef.current, prefsRef.current)) {
             showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
           }
           return restored;
@@ -501,7 +962,7 @@ export default function App() {
   const handleRestoreDefaultBotanicals = () => {
     const fresh = [...DEFAULT_BOTANICALS];
     setLibrary(fresh);
-    if (!saveLibraryToStorage(fresh)) {
+    if (!persistCatalog(fresh, bases, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -512,7 +973,7 @@ export default function App() {
   const handleAddBase = (item: BaseLiquidItem) => {
     const next = [item, ...bases];
     setBases(next);
-    if (!saveBasesToStorage(next)) {
+    if (!persistCatalog(library, next, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -520,9 +981,19 @@ export default function App() {
   };
 
   const handleUpdateBase = (updated: BaseLiquidItem) => {
-    const next = bases.map((b) => (b.id === updated.id ? updated : b));
+    const next = bases.map((b) => {
+      if (b.id !== updated.id) return b;
+      if (!canAccessCmv) {
+        return {
+          ...updated,
+          purchasePriceBrl: b.purchasePriceBrl,
+          purchasePackageSize: b.purchasePackageSize,
+        };
+      }
+      return updated;
+    });
     setBases(next);
-    if (!saveBasesToStorage(next)) {
+    if (!persistCatalog(library, next, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -535,7 +1006,7 @@ export default function App() {
     const removed = bases[idx];
     const next = bases.filter((b) => b.id !== id);
     setBases(next);
-    if (!saveBasesToStorage(next)) {
+    if (!persistCatalog(library, next, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -548,7 +1019,7 @@ export default function App() {
           if (curr.some((b) => b.id === removed.id)) return curr;
           const restored = [...curr];
           restored.splice(Math.min(idx, restored.length), 0, removed);
-          if (!saveBasesToStorage(restored)) {
+          if (!persistCatalog(libraryRef.current, restored, prefsRef.current)) {
             showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
           }
           return restored;
@@ -560,7 +1031,7 @@ export default function App() {
   const handleRestoreDefaultBases = () => {
     const fresh = [...DEFAULT_BASES];
     setBases(fresh);
-    if (!saveBasesToStorage(fresh)) {
+    if (!persistCatalog(library, fresh, preferences)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -570,7 +1041,7 @@ export default function App() {
   const handleSavePreferences = (next: BenchPreferences) => {
     const normalized = normalizeBenchPreferences(next);
     setPreferences(normalized);
-    if (!savePreferencesToStorage(normalized)) {
+    if (!persistCatalog(library, bases, normalized)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -619,7 +1090,7 @@ export default function App() {
 
     const next = [newBatch, ...batches];
     setBatches(next);
-    if (!saveBatchesToStorage(next)) {
+    if (!persistBatchUpsert(next, newBatch)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -643,7 +1114,7 @@ export default function App() {
 
     const next = batches.map((b) => (b.id === editingBatch.id ? updatedBatch : b));
     setBatches(next);
-    if (!saveBatchesToStorage(next)) {
+    if (!persistBatchUpsert(next, updatedBatch)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -664,7 +1135,7 @@ export default function App() {
 
     const next = [copiedBatch, ...batches];
     setBatches(next);
-    if (!saveBatchesToStorage(next)) {
+    if (!persistBatchUpsert(next, copiedBatch)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -697,13 +1168,13 @@ export default function App() {
   };
 
   const handleSaveCmvSheet = () => {
-    if (cmvResult.issues.some((i) => i.severity === 'error')) return;
+    if (!canAccessCmv || cmvResult.issues.some((i) => i.severity === 'error')) return;
     const cloned = cloneCmvForm(cmvForm);
     const newId = `cmv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const record = buildCmvSheetRecord(cloned, newId);
     const next = [record, ...cmvSheets];
     setCmvSheets(next);
-    if (!saveCmvSheetsToStorage(next)) {
+    if (!persistCmvUpsert(next, record)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -713,12 +1184,14 @@ export default function App() {
   };
 
   const handleUpdateCmvSheet = () => {
-    if (!editingCmvSheet || cmvResult.issues.some((i) => i.severity === 'error')) return;
+    if (!canAccessCmv || !editingCmvSheet || cmvResult.issues.some((i) => i.severity === 'error')) {
+      return;
+    }
     const cloned = cloneCmvForm(cmvForm);
     const updated = buildCmvSheetRecord(cloned, editingCmvSheet.id);
     const next = cmvSheets.map((s) => (s.id === editingCmvSheet.id ? updated : s));
     setCmvSheets(next);
-    if (!saveCmvSheetsToStorage(next)) {
+    if (!persistCmvUpsert(next, updated)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -728,13 +1201,13 @@ export default function App() {
   };
 
   const handleSaveCmvSheetAsCopy = () => {
-    if (cmvResult.issues.some((i) => i.severity === 'error')) return;
+    if (!canAccessCmv || cmvResult.issues.some((i) => i.severity === 'error')) return;
     const cloned = cloneCmvForm(cmvForm);
     const newId = `cmv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const record = buildCmvSheetRecord(cloned, newId);
     const next = [record, ...cmvSheets];
     setCmvSheets(next);
-    if (!saveCmvSheetsToStorage(next)) {
+    if (!persistCmvUpsert(next, record)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -762,13 +1235,14 @@ export default function App() {
   };
 
   const handleDeleteCmvSheet = (id: string) => {
+    if (!canAccessCmv) return;
     const idx = cmvSheets.findIndex((s) => s.id === id);
     if (idx === -1) return;
     const removed = cmvSheets[idx];
     const wasEditing = editingCmvId === id;
     const next = cmvSheets.filter((s) => s.id !== id);
     setCmvSheets(next);
-    if (!saveCmvSheetsToStorage(next)) {
+    if (!persistCmvDelete(next, id)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -782,7 +1256,7 @@ export default function App() {
           if (curr.some((s) => s.id === removed.id)) return curr;
           const restored = [...curr];
           restored.splice(Math.min(idx, restored.length), 0, removed);
-          if (!saveCmvSheetsToStorage(restored)) {
+          if (!persistCmvUpsert(restored, removed)) {
             showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
           }
           return restored;
@@ -809,6 +1283,10 @@ export default function App() {
 
   // Bridge: Open current infusion or saved batch directly in CMV tab
   const handleCalculateActiveInfusionCmv = () => {
+    if (!canAccessCmv) {
+      showSnackbar('CMV restrito aos administradores deste bar.');
+      return;
+    }
     const imported = buildCmvFromInfusionBatch(form, result, bases, library);
     setCmvForm(imported);
     setEditingCmvId(null);
@@ -819,6 +1297,10 @@ export default function App() {
   };
 
   const handleCalculateBatchCmv = (batch: SavedBatch) => {
+    if (!canAccessCmv) {
+      showSnackbar('CMV restrito aos administradores deste bar.');
+      return;
+    }
     const calc = calculateInfusion(batch.form);
     const imported = buildCmvFromInfusionBatch(batch.form, calc, bases, library);
     setCmvForm(imported);
@@ -838,7 +1320,7 @@ export default function App() {
     const saved = buildSavedPreBatchRecipe(preBatchForm);
     const next = [saved, ...preBatchRecipes];
     setPreBatchRecipes(next);
-    if (!savePreBatchRecipesToStorage(next)) {
+    if (!persistPreBatchUpsert(next, saved)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -854,7 +1336,7 @@ export default function App() {
     const updated = buildSavedPreBatchRecipe(preBatchForm, editingPreBatchId);
     const next = preBatchRecipes.map((r) => (r.id === editingPreBatchId ? updated : r));
     setPreBatchRecipes(next);
-    if (!savePreBatchRecipesToStorage(next)) {
+    if (!persistPreBatchUpsert(next, updated)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -869,7 +1351,7 @@ export default function App() {
     const copied = buildSavedPreBatchRecipe(preBatchForm);
     const next = [copied, ...preBatchRecipes];
     setPreBatchRecipes(next);
-    if (!savePreBatchRecipesToStorage(next)) {
+    if (!persistPreBatchUpsert(next, copied)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -903,7 +1385,7 @@ export default function App() {
     const wasEditing = editingPreBatchId === id;
     const next = preBatchRecipes.filter((r) => r.id !== id);
     setPreBatchRecipes(next);
-    if (!savePreBatchRecipesToStorage(next)) {
+    if (!persistPreBatchDelete(next, id)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -918,7 +1400,7 @@ export default function App() {
           if (curr.some((r) => r.id === removed.id)) return curr;
           const restored = [...curr];
           restored.splice(Math.min(idx, restored.length), 0, removed);
-          if (!savePreBatchRecipesToStorage(restored)) {
+          if (!persistPreBatchUpsert(restored, removed)) {
             showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
           }
           return restored;
@@ -944,6 +1426,10 @@ export default function App() {
   };
 
   const handleSendPreBatchToCmv = (sourceForm: PreBatchFormState) => {
+    if (!canAccessCmv) {
+      showSnackbar('CMV restrito aos administradores deste bar.');
+      return;
+    }
     const imported = buildCmvFromPreBatch(sourceForm, bases, library);
     setCmvForm(imported);
     setEditingCmvId(null);
@@ -974,6 +1460,7 @@ export default function App() {
         if (
           (activeTab !== 'calculadora' && activeTab !== 'cmv' && activeTab !== 'prebatch') ||
           settingsOpen ||
+          workspaceOpen ||
           mobileSheetOpen
         ) {
           return;
@@ -984,7 +1471,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, settingsOpen, mobileSheetOpen]);
+  }, [activeTab, settingsOpen, workspaceOpen, mobileSheetOpen]);
 
   const handleEditBatch = (batch: SavedBatch) => {
     const normalized = normalizeBatchForm(batch.form);
@@ -1017,9 +1504,12 @@ export default function App() {
   };
 
   const handleUpdateBatchStatus = (id: string, status: BatchStatus) => {
-    const next = batches.map((b) => (b.id === id ? { ...b, status } : b));
+    const target = batches.find((b) => b.id === id);
+    if (!target) return;
+    const updated = { ...target, status };
+    const next = batches.map((b) => (b.id === id ? updated : b));
     setBatches(next);
-    if (!saveBatchesToStorage(next)) {
+    if (!persistBatchUpsert(next, updated)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
     }
   };
@@ -1032,7 +1522,7 @@ export default function App() {
 
     const next = batches.filter((b) => b.id !== id);
     setBatches(next);
-    if (!saveBatchesToStorage(next)) {
+    if (!persistBatchDelete(next, id)) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
       return;
     }
@@ -1049,7 +1539,7 @@ export default function App() {
           if (curr.some((b) => b.id === removed.id)) return curr;
           const restored = [...curr];
           restored.splice(Math.min(idx, restored.length), 0, removed);
-          if (!saveBatchesToStorage(restored)) {
+          if (!persistBatchUpsert(restored, removed)) {
             showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
           }
           return restored;
@@ -1099,13 +1589,36 @@ export default function App() {
     }
     setBatches(sortedBatches);
     setEditingBatchId(null);
-    if (payload.cmvSheets !== undefined) {
+    if (payload.cmvSheets !== undefined && canAccessCmv) {
       setCmvSheets(nextCmvSheets);
       setEditingCmvId(null);
     }
     if (payload.preBatchRecipes !== undefined) {
       setPreBatchRecipes(nextPreBatchRecipes);
       setEditingPreBatchId(null);
+    }
+
+    if (cloudScope) {
+      void migrateLocalDataToCloud(
+        cloudScope,
+        {
+          library: nextLibrary,
+          bases: nextBases,
+          preferences: nextPrefs,
+          batches: sortedBatches,
+          preBatchRecipes: nextPreBatchRecipes,
+          cmvSheets: nextCmvSheets,
+        },
+        canAccessCmv
+      ).catch(() => {
+        showSnackbar('Erro ao enviar backup para a nuvem.');
+      });
+      showSnackbar(
+        `Backup importado para a nuvem (${sortedBatches.length} ${
+          sortedBatches.length === 1 ? 'lote' : 'lotes'
+        }).`
+      );
+      return;
     }
 
     const savedAll =
@@ -1194,23 +1707,39 @@ export default function App() {
     (preBatchForm.name.trim().length > 0 || preBatchForm.ingredients.length > 0) &&
     !preBatchResult.issues.some((i) => i.severity === 'error');
 
+  const workspaceButtonLabel = !authUser
+    ? 'Entrar'
+    : workspaceSelection.kind === 'bar' && activeBar
+      ? activeBar.name
+      : workspaceSelection.kind === 'personal'
+        ? 'Pessoal'
+        : 'Local';
+
+  const workspaceButtonTitle = !authUser
+    ? 'Entrar com Google para sincronizar na nuvem ou entrar em um Bar'
+    : workspaceSelection.kind === 'bar' && activeBar
+      ? `Modo Equipe: ${activeBar.name}`
+      : workspaceSelection.kind === 'personal'
+        ? 'Espaço Pessoal na nuvem'
+        : 'Modo local (apenas neste aparelho)';
+
   return (
     <div className="lagarto-app-shell min-h-[100dvh] overflow-x-clip bg-paper text-ink flex flex-col">
       {/* Top Bar (solid theme-synced header preserving iOS standalone safe-area inset) */}
       <header className="lagarto-header shrink-0 md:sticky md:top-0 z-30 border-b border-hairline">
-        <div className="max-w-7xl mx-auto lagarto-safe-x min-h-[44px] flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto lagarto-safe-x min-h-[44px] flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand Wordmark */}
           <button
             type="button"
             onClick={() => handleTabChange('calculadora')}
-            className="flex items-center gap-2.5 text-left min-w-0 shrink-0 cursor-pointer"
+            className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 shrink cursor-pointer"
           >
             <LagartoMark className="w-7 h-7 sm:w-8 sm:h-8 text-accent shrink-0" />
-            <span className="flex flex-col leading-none">
+            <span className="flex flex-col leading-none min-w-0">
               <span className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-[0.06em] text-ink leading-none">
                 LAGARTO
               </span>
-              <span className="mt-0.5 text-[11px] font-sans font-medium text-muted leading-tight whitespace-nowrap">
+              <span className="mt-0.5 text-[10px] sm:text-[11px] font-sans font-medium text-muted leading-tight whitespace-nowrap truncate">
                 Infusões · Pré-Batch · CMV
               </span>
             </span>
@@ -1264,6 +1793,33 @@ export default function App() {
                   Limpar
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setWorkspaceOpen(true)}
+                aria-label={workspaceButtonTitle}
+                title={workspaceButtonTitle}
+                data-testid="workspace-button-desktop"
+                className={`min-h-[44px] px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                  authUser && cloudScope
+                    ? 'border-accent/40 bg-accent-soft/60 text-ink hover:border-accent'
+                    : 'border-hairline bg-elevated text-ink hover:border-strong'
+                }`}
+              >
+                {workspaceSelection.kind === 'bar' && activeBar ? (
+                  <Building2 className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+                ) : authUser && workspaceSelection.kind === 'personal' ? (
+                  <Cloud className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+                ) : (
+                  <UserIcon className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                )}
+                <span className="max-w-[110px] truncate">{workspaceButtonLabel}</span>
+                {authUser && cloudScope && syncStatus === 'synced' && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-ok shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
               <PWAInstallButton />
               <button
                 type="button"
@@ -1296,12 +1852,35 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleInstantClear}
-                className="min-h-[44px] px-2.5 py-1.5 rounded-lg border border-hairline bg-elevated text-muted hover:border-strong hover:text-ink text-xs font-mono flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                aria-label="Limpar bancada"
+                title="Limpar bancada"
+                className="min-h-[44px] min-w-[44px] sm:px-2.5 py-1.5 rounded-lg border border-hairline bg-elevated text-muted hover:border-strong hover:text-ink text-xs font-mono flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Limpar
+                <span className="hidden sm:inline">Limpar</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setWorkspaceOpen(true)}
+              aria-label={workspaceButtonTitle}
+              title={workspaceButtonTitle}
+              data-testid="workspace-button-mobile"
+              className={`min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-mono flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                authUser && cloudScope
+                  ? 'border-accent/40 bg-accent-soft/60 text-ink hover:border-accent'
+                  : 'border-hairline bg-elevated text-ink hover:border-strong'
+              }`}
+            >
+              {workspaceSelection.kind === 'bar' && activeBar ? (
+                <Building2 className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+              ) : authUser && workspaceSelection.kind === 'personal' ? (
+                <Cloud className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+              ) : (
+                <UserIcon className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+              )}
+              <span className="max-w-[68px] truncate">{workspaceButtonLabel}</span>
+            </button>
             <button
               type="button"
               onClick={handleQuickToggleTheme}
@@ -1356,7 +1935,7 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'cmv' && (
+      {activeTab === 'cmv' && canAccessCmv && (
         <CmvHud
           result={cmvResult}
           canSave={cmvCanSave}
@@ -1389,8 +1968,8 @@ export default function App() {
             form={form}
             setForm={setForm}
             result={result}
-            library={library}
-            bases={bases}
+            library={visibleLibrary}
+            bases={visibleBases}
             brandName={preferences.brandName}
             editingBatchLabel={editingBatchLabel}
             mobileSheetOpen={mobileSheetOpen}
@@ -1416,7 +1995,7 @@ export default function App() {
             result={preBatchResult}
             recipes={preBatchRecipes}
             editingRecipeLabel={editingPreBatchLabel}
-            bases={bases}
+            bases={visibleBases}
             savedBatches={batches}
             brandName={preferences.brandName}
             onSaveRecipe={handleSavePreBatchRecipe}
@@ -1437,40 +2016,77 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'cmv' && (
-          <CmvTab
-            form={cmvForm}
-            setForm={setCmvForm}
-            result={cmvResult}
-            sheets={cmvSheets}
-            editingSheetLabel={editingCmvLabel}
-            activeInfusionForm={form}
-            activeInfusionResult={result}
-            savedBatches={batches}
-            bases={bases}
-            library={library}
-            brandName={preferences.brandName}
-            onSaveSheet={handleSaveCmvSheet}
-            onUpdateSheet={handleUpdateCmvSheet}
-            onSaveSheetAsCopy={handleSaveCmvSheetAsCopy}
-            onEditSheet={handleEditCmvSheet}
-            onDuplicateSheet={handleDuplicateCmvSheet}
-            onDeleteSheet={handleDeleteCmvSheet}
-            onExitEditMode={() => {
-              setEditingCmvId(null);
-              setCmvForm(createInitialCmvForm(cmvForm.mode));
-              showSnackbar('Modo edição CMV encerrado.');
-            }}
-            onClearForm={handleClearCmvForm}
-            onNotify={(msg) => showSnackbar(msg)}
-            justSaved={justSavedCmv}
-          />
-        )}
+        {activeTab === 'cmv' &&
+          (canAccessCmv ? (
+            <CmvTab
+              form={cmvForm}
+              setForm={setCmvForm}
+              result={cmvResult}
+              sheets={cmvSheets}
+              editingSheetLabel={editingCmvLabel}
+              activeInfusionForm={form}
+              activeInfusionResult={result}
+              savedBatches={batches}
+              bases={bases}
+              library={library}
+              brandName={preferences.brandName}
+              onSaveSheet={handleSaveCmvSheet}
+              onUpdateSheet={handleUpdateCmvSheet}
+              onSaveSheetAsCopy={handleSaveCmvSheetAsCopy}
+              onEditSheet={handleEditCmvSheet}
+              onDuplicateSheet={handleDuplicateCmvSheet}
+              onDeleteSheet={handleDeleteCmvSheet}
+              onExitEditMode={() => {
+                setEditingCmvId(null);
+                setCmvForm(createInitialCmvForm(cmvForm.mode));
+                showSnackbar('Modo edição CMV encerrado.');
+              }}
+              onClearForm={handleClearCmvForm}
+              onNotify={(msg) => showSnackbar(msg)}
+              justSaved={justSavedCmv}
+            />
+          ) : (
+            <section
+              aria-label="Acesso restrito ao CMV"
+              className="max-w-xl mx-auto mt-6 lg:mt-10 rounded-2xl border border-hairline bg-card p-6 sm:p-8 text-center space-y-4"
+            >
+              <div className="w-12 h-12 mx-auto rounded-xl bg-accent-soft border border-accent/25 text-accent flex items-center justify-center">
+                <Lock className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-2xl font-bold uppercase tracking-[0.04em] text-ink">
+                  CMV restrito aos Admins
+                </h2>
+                <p className="text-sm text-muted leading-relaxed">
+                  No bar <strong className="text-ink">{activeBar?.name ?? 'Equipe'}</strong>, as
+                  fichas de CMV, preços de compra e margens são visíveis apenas para Admins. Você
+                  pode continuar operando Infusões, Pré-Batch, Biblioteca técnica e Lotes
+                  normalmente.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectWorkspace({ kind: 'personal' })}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-accent text-accent-ink text-xs font-mono font-bold hover:bg-accent-hover transition-colors cursor-pointer"
+                >
+                  Ir para meu espaço pessoal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceOpen(true)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-hairline bg-elevated text-ink text-xs font-mono hover:border-strong transition-colors cursor-pointer"
+                >
+                  Abrir Conta e Equipe
+                </button>
+              </div>
+            </section>
+          ))}
 
         {activeTab === 'biblioteca' && (
           <FruitLibraryTab
-            library={library}
-            bases={bases}
+            library={visibleLibrary}
+            bases={visibleBases}
             onAdd={handleAddBotanical}
             onUpdate={handleUpdateBotanical}
             onDelete={handleDeleteBotanical}
@@ -1485,10 +2101,10 @@ export default function App() {
         {activeTab === 'lotes' && (
           <SavedBatchesTab
             batches={batches}
-            cmvSheets={cmvSheets}
+            cmvSheets={canAccessCmv ? cmvSheets : []}
             preBatchRecipes={preBatchRecipes}
-            library={library}
-            bases={bases}
+            library={visibleLibrary}
+            bases={visibleBases}
             preferences={preferences}
             onEditBatch={handleEditBatch}
             onDuplicateBatch={handleDuplicateBatchToBench}
@@ -1622,7 +2238,7 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         preferences={preferences}
-        bases={bases}
+        bases={visibleBases}
         onSavePreferences={handleSavePreferences}
         uiDensity={uiDensity}
         adaptiveInfo={adaptiveLayout}
@@ -1630,6 +2246,33 @@ export default function App() {
         uiTheme={uiTheme}
         resolvedTheme={resolvedTheme}
         onChangeUiTheme={handleChangeUiTheme}
+      />
+
+      {/* Optional Account, Cloud Sync & Team/Bar Workspace Modal */}
+      <WorkspaceModal
+        open={workspaceOpen}
+        onClose={() => setWorkspaceOpen(false)}
+        user={authUser}
+        authLoading={authLoading}
+        syncStatus={syncStatus}
+        selection={workspaceSelection}
+        bars={userBars}
+        activeBar={activeBar}
+        localRecordCount={localRecordCount}
+        signInError={signInError}
+        showExternalSignInLink={showExternalSignInLink}
+        onSignIn={handleGoogleSignIn}
+        onSignOut={handleSignOut}
+        onSelectWorkspace={handleSelectWorkspace}
+        onMigrateLocalToActive={handleMigrateLocalToActive}
+        onCreateBar={handleCreateBar}
+        onJoinBar={handleJoinBar}
+        onToggleBarTeamCmv={handleToggleBarTeamCmv}
+        onRotateBarInvite={handleRotateBarInvite}
+        onChangeMemberRole={handleChangeMemberRole}
+        onRemoveMember={handleRemoveMember}
+        onLeaveBar={handleLeaveBar}
+        onNotify={(msg) => showSnackbar(msg)}
       />
 
       {/* Single Dedicated A4 Print Portal */}

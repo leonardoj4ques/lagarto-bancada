@@ -17,6 +17,7 @@ import type {
   SavedCmvSheet,
   SavedPreBatchRecipe,
 } from '../types/infusion';
+import type { ActiveWorkspaceSelection } from '../types/workspace';
 import {
   mergeMissingFactoryBases,
   normalizeBaseLiquidItem,
@@ -61,6 +62,7 @@ const STORAGE_KEYS = {
   CMV_DRAFT: 'lagarto_cmv_draft_v1',
   PREBATCH_RECIPES: 'lagarto_prebatch_recipes_v1',
   PREBATCH_DRAFT: 'lagarto_prebatch_draft_v1',
+  WORKSPACE_SELECTION: 'lagarto_workspace_selection_v1',
 } as const;
 
 export function loadUiDensityFromStorage(): UiDensityPreference {
@@ -502,4 +504,28 @@ export function parseFullBackupJson(rawJson: string):
   }
 
   return baseResult;
+}
+
+export function loadWorkspaceSelectionFromStorage(): ActiveWorkspaceSelection {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.WORKSPACE_SELECTION);
+    if (!raw) return { kind: 'local' };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed.kind === 'personal') return { kind: 'personal' };
+    if (parsed.kind === 'bar' && typeof parsed.barId === 'string' && parsed.barId.trim()) {
+      return { kind: 'bar', barId: parsed.barId.trim() };
+    }
+    return { kind: 'local' };
+  } catch {
+    return { kind: 'local' };
+  }
+}
+
+export function saveWorkspaceSelectionToStorage(selection: ActiveWorkspaceSelection): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.WORKSPACE_SELECTION, JSON.stringify(selection));
+    return true;
+  } catch {
+    return false;
+  }
 }

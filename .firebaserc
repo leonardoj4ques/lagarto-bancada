@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "startup-backup-p8spf",
+    "production": "startup-backup-p8spf"
+  }
+}

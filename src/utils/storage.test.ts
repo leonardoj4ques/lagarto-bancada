@@ -269,3 +269,77 @@ test('loadBasesFromStorage merges v2 bar bases once without overwriting custom i
   assert.equal(reloaded.length, 53);
   assert.equal(reloaded.some((b) => b.id === 'base-aperol'), false);
 });
+
+test('workspace selection persists local, personal, and bar modes with safe fallback', async () => {
+  const storageMod = await import('./storage');
+  const store = installMockLocalStorage();
+
+  assert.deepEqual(storageMod.loadWorkspaceSelectionFromStorage(), { kind: 'local' });
+
+  assert.equal(storageMod.saveWorkspaceSelectionToStorage({ kind: 'personal' }), true);
+  assert.deepEqual(storageMod.loadWorkspaceSelectionFromStorage(), { kind: 'personal' });
+
+  assert.equal(storageMod.saveWorkspaceSelectionToStorage({ kind: 'bar', barId: 'bar-42' }), true);
+  assert.deepEqual(storageMod.loadWorkspaceSelectionFromStorage(), { kind: 'bar', barId: 'bar-42' });
+
+  store.set('lagarto_workspace_selection_v1', JSON.stringify({ kind: 'bar', barId: '' }));
+  assert.deepEqual(storageMod.loadWorkspaceSelectionFromStorage(), { kind: 'local' });
+
+  store.set('lagarto_workspace_selection_v1', '{broken-json');
+  assert.deepEqual(storageMod.loadWorkspaceSelectionFromStorage(), { kind: 'local' });
+});
+
+test('team workspace CMV permissions restrict bartenders unless allowTeamCmv is enabled', async () => {
+  const { canAccessWorkspaceCmv, getUserBarRole } = await import('../types/workspace');
+  const barRestricted = {
+    id: 'bar-1',
+    name: 'Bar Lagarto',
+    ownerId: 'uid-owner',
+    memberIds: ['uid-owner', 'uid-admin', 'uid-bartender'],
+    memberRoles: {
+      'uid-owner': 'admin' as const,
+      'uid-admin': 'admin' as const,
+      'uid-bartender': 'bartender' as const,
+    },
+    memberNames: {
+      'uid-owner': 'Leo',
+      'uid-admin': 'Ana',
+      'uid-bartender': 'Caio',
+    },
+    allowTeamCmv: false,
+    inviteCode: 'ABCD1234',
+  };
+
+  assert.equal(getUserBarRole(barRestricted, 'uid-owner'), 'admin');
+  assert.equal(getUserBarRole(barRestricted, 'uid-admin'), 'admin');
+  assert.equal(getUserBarRole(barRestricted, 'uid-bartender'), 'bartender');
+  assert.equal(getUserBarRole(barRestricted, 'uid-outsider'), null);
+
+  // Local and personal always allow CMV
+  assert.equal(canAccessWorkspaceCmv({ kind: 'local' }, null, null), true);
+  assert.equal(canAccessWorkspaceCmv({ kind: 'personal' }, null, 'uid-bartender'), true);
+
+  // Restricted bar: owner/admin allowed, bartender denied
+  assert.equal(canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barRestricted, 'uid-owner'), true);
+  assert.equal(canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barRestricted, 'uid-admin'), true);
+  assert.equal(
+    canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barRestricted, 'uid-bartender'),
+    false
+  );
+  assert.equal(
+    canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barRestricted, 'uid-outsider'),
+    false
+  );
+
+  // Bar with allowTeamCmv enabled: bartender allowed, outsider still denied
+  const barOpenCmv = { ...barRestricted, allowTeamCmv: true };
+  assert.equal(
+    canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barOpenCmv, 'uid-bartender'),
+    true
+  );
+  assert.equal(
+    canAccessWorkspaceCmv({ kind: 'bar', barId: 'bar-1' }, barOpenCmv, 'uid-outsider'),
+    false
+  );
+});
+

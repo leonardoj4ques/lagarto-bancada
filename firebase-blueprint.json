@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Owner-only profile and bench preferences for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 2048 },
+        "preferences": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferences", "createdAt", "updatedAt"]
+    },
+    "CatalogDoc": {
+      "title": "Workspace Catalog",
+      "description": "Synced botanicals and liquid bases catalog for a personal or bar workspace.",
+      "type": "object",
+      "properties": {
+        "library": { "type": "array", "maxItems": 300 },
+        "bases": { "type": "array", "maxItems": 300 },
+        "preferences": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["library", "bases", "updatedAt"]
+    },
+    "SavedBatchDoc": {
+      "title": "Saved Infusion Batch",
+      "description": "Infusion recipe batch with maceration status, form state, and computed summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "savedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["macerando", "filtrado", "envasado"] },
+        "predictedFilterDateIso": { "type": ["string", "null"], "maxLength": 32 },
+        "benchNotes": { "type": "string", "maxLength": 4000 },
+        "form": { "type": "object" },
+        "summary": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "savedAt", "status", "form", "summary", "updatedAt"]
+    },
+    "SavedPreBatchDoc": {
+      "title": "Saved Pre-Batch Recipe",
+      "description": "Cocktail pre-batch scaling sheet separating in-bottle vs fresh-on-serve ingredients.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "savedAt": { "type": "string", "maxLength": 64 },
+        "form": { "type": "object" },
+        "summary": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "savedAt", "form", "summary", "updatedAt"]
+    },
+    "SavedCmvDoc": {
+      "title": "Saved CMV Sheet",
+      "description": "Beverage costing and pricing sheet (CMV) for a cocktail or bottled infusion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "savedAt": { "type": "string", "maxLength": 64 },
+        "form": { "type": "object" },
+        "summary": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "savedAt", "form", "summary", "updatedAt"]
+    },
+    "BarWorkspace": {
+      "title": "Bar / Team Workspace",
+      "description": "Shared team workspace for a bar with role-based permissions and configurable CMV access.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "memberIds": { "type": "array", "maxItems": 50 },
+        "memberRoles": { "type": "object" },
+        "memberNames": { "type": "object" },
+        "allowTeamCmv": { "type": "boolean" },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "lastJoinCode": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "ownerId",
+        "memberIds",
+        "memberRoles",
+        "memberNames",
+        "allowTeamCmv",
+        "inviteCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BarCmvPricingDoc": {
+      "title": "Bar Catalog Purchase Pricing",
+      "description": "CMV-restricted map of purchase prices for bar botanicals and liquid bases.",
+      "type": "object",
+      "properties": {
+        "botanicalPrices": { "type": "object" },
+        "basePrices": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["botanicalPrices", "basePrices", "updatedAt", "updatedBy"]
+    },
+    "BarInvite": {
+      "title": "Bar Invite Code",
+      "description": "Secret invite code document allowing authenticated users to join a bar workspace as bartender.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 16 },
+        "barId": { "type": "string", "maxLength": 128 },
+        "barName": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "barId", "barName", "createdBy", "active", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Owner-only user profile and bench preferences."
+    },
+    "/users/{userId}/catalog/{catalogId}": {
+      "schema": "CatalogDoc",
+      "description": "Personal synced botanicals and bases catalog."
+    },
+    "/users/{userId}/batches/{batchId}": {
+      "schema": "SavedBatchDoc",
+      "description": "Personal synced infusion batches."
+    },
+    "/users/{userId}/preBatchRecipes/{recipeId}": {
+      "schema": "SavedPreBatchDoc",
+      "description": "Personal synced cocktail pre-batch recipes."
+    },
+    "/users/{userId}/cmvSheets/{sheetId}": {
+      "schema": "SavedCmvDoc",
+      "description": "Personal synced CMV costing sheets."
+    },
+    "/bars/{barId}": {
+      "schema": "BarWorkspace",
+      "description": "Shared Bar/Team workspace metadata, members, roles, and CMV access toggle."
+    },
+    "/bars/{barId}/catalog/{catalogId}": {
+      "schema": "CatalogDoc",
+      "description": "Shared Bar/Team technical botanicals and bases catalog (purchase prices stored separately)."
+    },
+    "/bars/{barId}/cmvPricing/{pricingId}": {
+      "schema": "BarCmvPricingDoc",
+      "description": "Bar/Team purchase pricing map (admin-only when allowTeamCmv is false)."
+    },
+    "/bars/{barId}/batches/{batchId}": {
+      "schema": "SavedBatchDoc",
+      "description": "Shared Bar/Team infusion batches."
+    },
+    "/bars/{barId}/preBatchRecipes/{recipeId}": {
+      "schema": "SavedPreBatchDoc",
+      "description": "Shared Bar/Team cocktail pre-batch recipes."
+    },
+    "/bars/{barId}/cmvSheets/{sheetId}": {
+      "schema": "SavedCmvDoc",
+      "description": "Shared Bar/Team CMV costing sheets (admin-only when allowTeamCmv is false)."
+    },
+    "/barInvites/{inviteCode}": {
+      "schema": "BarInvite",
+      "description": "Secret invite code lookup for joining a bar workspace."
+    }
+  }
+}
