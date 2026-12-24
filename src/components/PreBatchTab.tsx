@@ -5,6 +5,7 @@ import {
   Archive,
   BookmarkCheck,
   Check,
+  ChevronDown,
   Coins,
   Copy,
   CopyPlus,
@@ -138,6 +139,7 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
   onNotify,
   justSaved,
 }) => {
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState<'bases' | 'lotes'>('bases');
   const [pickerQuery, setPickerQuery] = useState('');
@@ -248,6 +250,7 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
     const found = PRE_BATCH_TEMPLATES.find((t) => t.id === templateId);
     if (!found) return;
     setForm(found.build());
+    setTemplatesOpen(false);
     onNotify(`Modelo "${found.label}" carregado. Ajuste as medidas como preferir.`);
   };
 
@@ -327,15 +330,81 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onClearForm}
-          className="min-h-[44px] px-3 py-2 rounded-lg border border-hairline bg-card text-muted hover:border-strong hover:text-ink text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          Limpar ficha
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen((prev) => !prev)}
+            aria-expanded={templatesOpen}
+            aria-controls="prebatch-templates-drawer"
+            className={`min-h-[44px] px-3 py-2 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer ${
+              templatesOpen
+                ? 'border-accent bg-accent-soft text-accent font-semibold'
+                : 'border-hairline bg-card text-muted hover:border-strong hover:text-ink'
+            }`}
+          >
+            <span>Modelos prontos</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                templatesOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={onClearForm}
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-hairline bg-card text-muted hover:border-strong hover:text-ink text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            Limpar ficha
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible Templates Drawer (hidden by default until requested) */}
+      {templatesOpen && (
+        <div
+          id="prebatch-templates-drawer"
+          className="rounded-2xl bg-card border border-accent/35 p-4 space-y-3 animate-fade-in"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="block text-xs font-bold text-ink">
+                Modelos clássicos prontos
+              </span>
+              <span className="block text-[11px] text-muted">
+                Escolha um exemplo abaixo para preencher a ficha automaticamente.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen(false)}
+              aria-label="Fechar modelos prontos"
+              className="min-h-[44px] min-w-[44px] -mr-2 rounded-lg flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {PRE_BATCH_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => applyTemplate(tpl.id)}
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-hairline bg-elevated hover:border-accent/50 hover:bg-accent-soft/45 text-left transition-colors cursor-pointer"
+              >
+                <span className="block text-xs font-semibold text-ink leading-tight">
+                  {tpl.label}
+                </span>
+                <span className="block text-[11px] text-muted leading-tight mt-0.5">
+                  {tpl.subtitle}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Editing Banner */}
       {editingRecipeLabel && (
@@ -369,7 +438,7 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
                     Qual coquetel você vai preparar?
                   </h2>
                   <p className="text-xs text-muted">
-                    Comece do zero ou carregue um clássico pronto para testar.
+                    Informe o nome do drinque e como ele é finalizado no balcão.
                   </p>
                 </div>
               </div>
@@ -378,30 +447,6 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
                 content="Você informa a receita de 1 drinque e separa os ingredientes estáveis (destilados, licores, xaropes, bitters) dos ingredientes frescos ou gaseificados (limão, clara, tônica). O app calcula quanto vai na garrafa e qual dose puxar no balcão."
                 align="right"
               />
-            </div>
-
-            {/* Classic Templates */}
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-mono uppercase tracking-[0.06em] text-muted">
-                Modelos rápidos para começar
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {PRE_BATCH_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => applyTemplate(tpl.id)}
-                    className="min-h-[44px] px-3 py-1.5 rounded-xl border border-hairline bg-elevated hover:border-accent/50 hover:bg-accent-soft/45 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="block text-xs font-semibold text-ink leading-tight">
-                      {tpl.label}
-                    </span>
-                    <span className="block text-[10px] text-muted leading-tight mt-0.5">
-                      {tpl.subtitle}
-                    </span>
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* Name + Glass/Garnish */}

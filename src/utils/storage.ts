@@ -390,8 +390,23 @@ export function loadPreBatchDraftFromStorage(): PreBatchDraft | null {
         ? rec.editingRecipeId.trim()
         : null;
 
+    const form = normalizePreBatchForm(rec.form);
+    const isUntouchedLegacyExample =
+      editingRecipeId === null &&
+      form.name.trim() === '' &&
+      form.glassAndGarnish.trim() === '' &&
+      form.notes.trim() === '' &&
+      form.ingredients.length === 3 &&
+      form.ingredients[0]?.id === 'pb-init-1' &&
+      form.ingredients[1]?.id === 'pb-init-2' &&
+      form.ingredients[2]?.id === 'pb-init-3';
+
+    if (isUntouchedLegacyExample) {
+      return null;
+    }
+
     return {
-      form: normalizePreBatchForm(rec.form),
+      form,
       editingRecipeId,
     };
   } catch {

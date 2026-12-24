@@ -48,34 +48,9 @@ export function createPreBatchIngredient(
 export function createInitialPreBatchForm(): PreBatchFormState {
   return {
     name: '',
-    method: 'Batido com gelo',
+    method: '',
     glassAndGarnish: '',
-    ingredients: [
-      createPreBatchIngredient({
-        id: 'pb-init-1',
-        name: 'Destilado base',
-        quantity: '50',
-        unit: 'ml',
-        inPreBatch: true,
-        abvPercent: '40',
-      }),
-      createPreBatchIngredient({
-        id: 'pb-init-2',
-        name: 'Xarope / licor',
-        quantity: '20',
-        unit: 'ml',
-        inPreBatch: true,
-        abvPercent: '0',
-      }),
-      createPreBatchIngredient({
-        id: 'pb-init-3',
-        name: 'Suco de limão fresco',
-        quantity: '25',
-        unit: 'ml',
-        inPreBatch: false,
-        abvPercent: '0',
-      }),
-    ],
+    ingredients: [],
     targetMode: 'bottle',
     bottleVolumeMl: '750',
     bottleCount: '1',
@@ -326,7 +301,7 @@ export function calculatePreBatch(form: PreBatchFormState): PreBatchCalculationR
   const preBatchPourPerDrinkMl = preBatchDoseBaseMl + dilutionPerDrinkMl;
   const totalDrinkVolumeMl = preBatchPourPerDrinkMl + freshLiquidsPerDrinkMl;
 
-  if (preBatchDoseBaseMl <= 0) {
+  if (form.ingredients.length > 0 && preBatchDoseBaseMl <= 0) {
     issues.push({
       field: 'ingredients',
       message: 'Marque ao menos um ingrediente líquido em "Na garrafa" com medida maior que zero.',
@@ -667,7 +642,7 @@ export function normalizePreBatchForm(raw: unknown): PreBatchFormState {
 
   return {
     name: typeof obj.name === 'string' ? obj.name : '',
-    method: typeof obj.method === 'string' ? obj.method : 'Batido com gelo',
+    method: typeof obj.method === 'string' ? obj.method : '',
     glassAndGarnish: typeof obj.glassAndGarnish === 'string' ? obj.glassAndGarnish : '',
     ingredients,
     targetMode,

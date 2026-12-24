@@ -126,4 +126,12 @@ test('buildCmvFromPreBatch and formatPreBatchSheetText keep both bottle and fres
   const normalized = normalizePreBatchForm({ name: 'Teste', targetMode: 'invalid' });
   assert.equal(normalized.name, 'Teste');
   assert.equal(normalized.targetMode, 'bottle');
+
+  const initial = createInitialPreBatchForm();
+  assert.equal(initial.name, '');
+  assert.equal(initial.method, '');
+  assert.equal(initial.ingredients.length, 0);
+  const initialCalc = calculatePreBatch(initial);
+  assert.equal(initialCalc.hasValidBatch, false);
+  assert.equal(initialCalc.issues.length, 0);
 });
