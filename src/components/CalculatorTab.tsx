@@ -29,8 +29,10 @@ import {
   formatPtShortDate,
   parseLocaleNumber,
 } from '../utils/infusionMath';
+import { BatchCodeInput } from './BatchCodeInput';
 import { BenchHud } from './BenchHud';
 import { CompleteSheetModal } from './CompleteSheetModal';
+import { InfoTooltip } from './InfoTooltip';
 import { IngredientPickerSheet } from './IngredientPickerSheet';
 import { QuickBaseModal } from './QuickBaseModal';
 import { QuickBotanicalModal } from './QuickBotanicalModal';
@@ -331,16 +333,19 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
 
             <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="batch-code" className="block text-xs font-semibold text-muted mb-1">
-                  Lote
-                </label>
-                <input
+                <div className="flex items-center gap-1 mb-1">
+                  <label htmlFor="batch-code" className="block text-xs font-semibold text-muted">
+                    Lote
+                  </label>
+                  <InfoTooltip
+                    label="Código do lote (nº / ano)"
+                    content="Digite o número da leva (ex.: 01) e o ano (ex.: 26). A barra / já fica ativa automaticamente."
+                  />
+                </div>
+                <BatchCodeInput
                   id="batch-code"
-                  type="text"
                   value={form.batchCode}
-                  onChange={(e) => setForm((p) => ({ ...p, batchCode: e.target.value }))}
-                  placeholder="Ex.: 01/26"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline font-mono text-base text-ink placeholder:text-muted/65 focus:outline-none focus:border-accent"
+                  onChange={(nextCode) => setForm((p) => ({ ...p, batchCode: nextCode }))}
                 />
               </div>
 

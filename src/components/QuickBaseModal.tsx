@@ -4,7 +4,10 @@ import { BASE_CATEGORY_LABELS } from '../data/defaultBases';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import type { BaseLiquidCategory, BaseLiquidItem } from '../types/infusion';
 import { formatBrl } from '../utils/cmvMath';
-import { formatPtNumber, parseLocaleNumber } from '../utils/infusionMath';
+import { parseLocaleNumber } from '../utils/infusionMath';
+import { formatBrlInputFromNumber, parseBrlInput } from '../utils/inputMasks';
+import { CurrencyInput } from './CurrencyInput';
+import { InfoTooltip } from './InfoTooltip';
 
 interface QuickBaseModalProps {
   open: boolean;
@@ -44,11 +47,7 @@ export const QuickBaseModal: React.FC<QuickBaseModalProps> = ({
       setCategory(initialItem.category);
       setAbv(String(initialItem.defaultAbv).replace('.', ','));
       setSugarGPerMl(String(initialItem.defaultSugarGPerMl).replace('.', ','));
-      setPurchasePriceBrl(
-        initialItem.purchasePriceBrl !== undefined
-          ? formatPtNumber(initialItem.purchasePriceBrl, 2)
-          : ''
-      );
+      setPurchasePriceBrl(formatBrlInputFromNumber(initialItem.purchasePriceBrl));
       setPurchasePackageSize(
         initialItem.purchasePackageSize !== undefined
           ? String(initialItem.purchasePackageSize).replace('.', ',')
@@ -85,7 +84,7 @@ export const QuickBaseModal: React.FC<QuickBaseModalProps> = ({
     }
   };
 
-  const parsedPricePreview = parseLocaleNumber(purchasePriceBrl);
+  const parsedPricePreview = parseBrlInput(purchasePriceBrl);
   const parsedPkgPreview = parseLocaleNumber(purchasePackageSize);
   const costPerLiterPreview =
     parsedPricePreview !== null &&
@@ -125,7 +124,7 @@ export const QuickBaseModal: React.FC<QuickBaseModalProps> = ({
     let finalPrice: number | undefined;
     let finalPkgSize: number | undefined;
     if (purchasePriceBrl.trim() !== '') {
-      const pPrice = parseLocaleNumber(purchasePriceBrl);
+      const pPrice = parseBrlInput(purchasePriceBrl);
       const pSize = parseLocaleNumber(purchasePackageSize);
       if (pPrice === null || Number.isNaN(pPrice) || pPrice < 0) {
         setError('Informe um preço de compra válido (R$ >= 0) ou deixe em branco.');
@@ -290,8 +289,12 @@ export const QuickBaseModal: React.FC<QuickBaseModalProps> = ({
           {/* Optional CMV Cost Fields */}
           <div className="pt-3 border-t border-hairline space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-muted">
+              <span className="text-xs font-semibold text-muted inline-flex items-center gap-1">
                 Custo para CMV (opcional)
+                <InfoTooltip
+                  label="Custo para CMV"
+                  content="Informe quanto você paga pela garrafa ou galão inteiro. A aba CMV puxa esse valor automaticamente para calcular o custo por ml."
+                />
               </span>
               {costPerLiterPreview !== null && (
                 <span className="font-mono text-[11px] font-bold text-accent tabular-nums">
@@ -305,19 +308,15 @@ export const QuickBaseModal: React.FC<QuickBaseModalProps> = ({
                   htmlFor="quick-base-price"
                   className="block text-xs text-muted mb-1"
                 >
-                  Preço de compra (R$)
+                  Preço pago (R$)
                 </label>
-                <input
+                <CurrencyInput
                   id="quick-base-price"
-                  type="text"
-                  inputMode="decimal"
                   value={purchasePriceBrl}
-                  onChange={(e) => {
-                    setPurchasePriceBrl(e.target.value);
+                  onChange={(masked) => {
+                    setPurchasePriceBrl(masked);
                     setError('');
                   }}
-                  placeholder="Ex.: 48,00"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline font-mono tabular-nums text-base text-ink placeholder:text-muted/60 focus:outline-none focus:border-accent"
                 />
               </div>
               <div>

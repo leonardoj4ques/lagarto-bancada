@@ -153,12 +153,15 @@ export interface CmvIngredientEntry {
   lossPercent: string;
 }
 
+export type CmvPackagingScope = 'per_unit' | 'total';
+
 export interface CmvRecipeForm {
   mode: CmvMode;
   name: string;
   category: string;
   ingredients: CmvIngredientEntry[];
   packagingCostBrl: string;
+  packagingCostScope?: CmvPackagingScope;
   yieldServings: string;
   yieldVolumeMl: string;
   salePriceBrl: string;
@@ -191,6 +194,8 @@ export interface CmvCalculationResult {
   grossProfitBrl: number | null;
   grossMarginPercent: number | null;
   targetCmvPercent: number;
+  targetMarkupMultiplier: number | null;
+  realMarkupMultiplier: number | null;
   suggestedPriceBrl: number | null;
   healthLabel: CmvHealthLabel | null;
   hasValidCost: boolean;
