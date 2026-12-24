@@ -203,3 +203,36 @@ test('CMV draft and sheets persist cleanly and survive backup JSON round-trip', 
     assert.equal(parsed.data.cmvSheets?.[0].form.name, 'Rabo de Galo Lagarto');
   }
 });
+
+test('Pre-Batch draft and recipes persist cleanly and survive v5 backup round-trip', async () => {
+  const storageMod = await import('./storage');
+  const pbMod = await import('./preBatchMath');
+  installMockLocalStorage();
+
+  const pbForm = pbMod.PRE_BATCH_TEMPLATES[0].build();
+  assert.equal(
+    storageMod.savePreBatchDraftToStorage({ form: pbForm, editingRecipeId: 'pb-1' }),
+    true
+  );
+  const loadedDraft = storageMod.loadPreBatchDraftFromStorage();
+  assert.ok(loadedDraft);
+  assert.equal(loadedDraft.form.name, 'Whiskey Sour');
+  assert.equal(loadedDraft.editingRecipeId, 'pb-1');
+  assert.equal(storageMod.clearPreBatchDraftFromStorage(), true);
+  assert.equal(storageMod.loadPreBatchDraftFromStorage(), null);
+
+  const saved = pbMod.buildSavedPreBatchRecipe(pbForm, 'pb-1');
+  assert.equal(storageMod.savePreBatchRecipesToStorage([saved]), true);
+  const loaded = storageMod.loadPreBatchRecipesFromStorage();
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].form.name, 'Whiskey Sour');
+
+  const payload = storageMod.buildBackupPayload([], [], [], undefined, [], loaded);
+  const parsed = storageMod.parseFullBackupJson(JSON.stringify(payload));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.data.preBatchRecipes?.length, 1);
+    assert.equal(parsed.data.preBatchRecipes?.[0].form.name, 'Whiskey Sour');
+    assert.equal(parsed.data.preBatchRecipes?.[0].summary.freshCount, 2);
+  }
+});

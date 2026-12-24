@@ -220,6 +220,88 @@ export interface SavedCmvSheet {
   };
 }
 
+export type PreBatchUnit = 'ml' | 'dash' | 'gota' | 'g' | 'un';
+export type PreBatchTargetMode = 'bottle' | 'servings';
+export type PreBatchRoundingMode = 'exact_bottle' | 'whole_servings';
+
+export interface PreBatchIngredientEntry {
+  id: string;
+  name: string;
+  quantity: string;
+  unit: PreBatchUnit;
+  inPreBatch: boolean;
+  abvPercent?: string;
+  sourceKind?: 'base' | 'batch' | 'custom';
+  sourceId?: string;
+}
+
+export interface PreBatchFormState {
+  name: string;
+  method: string;
+  glassAndGarnish: string;
+  ingredients: PreBatchIngredientEntry[];
+  targetMode: PreBatchTargetMode;
+  bottleVolumeMl: string;
+  bottleCount: string;
+  roundingMode: PreBatchRoundingMode;
+  targetServings: string;
+  dilutionPercent: string;
+  notes: string;
+}
+
+export interface PreBatchCalculatedIngredient {
+  id: string;
+  name: string;
+  unit: PreBatchUnit;
+  inPreBatch: boolean;
+  perDrinkQty: number;
+  perDrinkVolumeMl: number;
+  batchQty: number;
+  batchVolumeMl: number;
+  sharePercent: number;
+}
+
+export type PreBatchFreezerStatus = 'freezer_safe' | 'slush_risk' | 'fridge_only';
+
+export interface PreBatchCalculationResult {
+  hasValidBatch: boolean;
+  preBatchDoseBaseMl: number;
+  dilutionPercent: number;
+  dilutionPerDrinkMl: number;
+  preBatchPourPerDrinkMl: number;
+  freshLiquidsPerDrinkMl: number;
+  totalDrinkVolumeMl: number;
+  bottleVolumeMl: number;
+  bottleCount: number;
+  targetCapacityMl: number;
+  servingsCount: number;
+  totalPreBatchVolumeMl: number;
+  totalDilutionWaterMl: number;
+  headspaceMl: number;
+  bottlesNeededExact: number | null;
+  fullBottles: number;
+  remainderMl: number;
+  estimatedPreBatchAbv: number | null;
+  freezerStatus: PreBatchFreezerStatus | null;
+  batchIngredients: PreBatchCalculatedIngredient[];
+  freshIngredients: PreBatchCalculatedIngredient[];
+  issues: ValidationIssue[];
+}
+
+export interface SavedPreBatchRecipe {
+  id: string;
+  savedAt: string;
+  form: PreBatchFormState;
+  summary: {
+    totalPreBatchVolumeMl: number;
+    servingsCount: number;
+    preBatchPourPerDrinkMl: number;
+    bottleVolumeMl: number;
+    freshCount: number;
+    estimatedPreBatchAbv: number | null;
+  };
+}
+
 export interface BackupPayload {
   version: number;
   app: 'LAGARTO';
@@ -229,7 +311,8 @@ export interface BackupPayload {
   batches: SavedBatch[];
   preferences?: BenchPreferences;
   cmvSheets?: SavedCmvSheet[];
+  preBatchRecipes?: SavedPreBatchRecipe[];
 }
 
-export type AppTab = 'calculadora' | 'cmv' | 'biblioteca' | 'lotes';
+export type AppTab = 'calculadora' | 'prebatch' | 'cmv' | 'biblioteca' | 'lotes';
 export type LibrarySubTab = 'frutas' | 'bases';

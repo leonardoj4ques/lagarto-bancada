@@ -25,6 +25,7 @@ import type {
   CalculationResult,
   SavedBatch,
   SavedCmvSheet,
+  SavedPreBatchRecipe,
 } from '../types/infusion';
 import {
   type BatchSortMode,
@@ -37,15 +38,15 @@ import {
   formatPtDate,
   formatPtNumber,
   matchesSavedBatchSearch,
-  parseAndValidateBackupJson,
 } from '../utils/infusionMath';
-import { buildBackupPayload } from '../utils/storage';
+import { buildBackupPayload, parseFullBackupJson } from '../utils/storage';
 import { CompleteSheetModal } from './CompleteSheetModal';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface SavedBatchesTabProps {
   batches: SavedBatch[];
   cmvSheets: SavedCmvSheet[];
+  preBatchRecipes: SavedPreBatchRecipe[];
   library: BotanicalItem[];
   bases: BaseLiquidItem[];
   preferences: BenchPreferences;
@@ -69,6 +70,7 @@ type StatusFilter = 'all' | BatchStatus;
 export const SavedBatchesTab: React.FC<SavedBatchesTabProps> = ({
   batches,
   cmvSheets,
+  preBatchRecipes,
   library,
   bases,
   preferences,
@@ -131,7 +133,14 @@ export const SavedBatchesTab: React.FC<SavedBatchesTabProps> = ({
   );
 
   const handleExportBackup = () => {
-    const payload = buildBackupPayload(library, bases, batches, preferences, cmvSheets);
+    const payload = buildBackupPayload(
+      library,
+      bases,
+      batches,
+      preferences,
+      cmvSheets,
+      preBatchRecipes
+    );
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
@@ -148,6 +157,8 @@ export const SavedBatchesTab: React.FC<SavedBatchesTabProps> = ({
       type: 'success',
       text: `Backup exportado: ${batches.length} ${
         batches.length === 1 ? 'lote' : 'lotes'
+      }, ${preBatchRecipes.length} ${
+        preBatchRecipes.length === 1 ? 'pré-batch' : 'pré-batches'
       }, ${cmvSheets.length} ${
         cmvSheets.length === 1 ? 'ficha CMV' : 'fichas CMV'
       }, ${library.length} frutas e ${bases.length} bases.`,
@@ -162,7 +173,7 @@ export const SavedBatchesTab: React.FC<SavedBatchesTabProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
-      const parsed = parseAndValidateBackupJson(content);
+      const parsed = parseFullBackupJson(content);
       if (parsed.ok === false) {
         setBackupNotice({ type: 'error', text: parsed.error });
         return;
@@ -184,13 +195,14 @@ export const SavedBatchesTab: React.FC<SavedBatchesTabProps> = ({
     setPendingBackup(null);
     onImportBackup(data);
     const cmvCount = data.cmvSheets?.length ?? 0;
+    const pbCount = data.preBatchRecipes?.length ?? 0;
     setBackupNotice({
       type: 'success',
       text: `Backup restaurado: ${data.batches.length} ${
         data.batches.length === 1 ? 'lote' : 'lotes'
-      }${cmvCount > 0 ? `, ${cmvCount} ${cmvCount === 1 ? 'ficha CMV' : 'fichas CMV'}` : ''}, ${
-        data.library.length
-      } frutas e ${data.bases.length} bases.`,
+      }${pbCount > 0 ? `, ${pbCount} ${pbCount === 1 ? 'pré-batch' : 'pré-batches'}` : ''}${
+        cmvCount > 0 ? `, ${cmvCount} ${cmvCount === 1 ? 'ficha CMV' : 'fichas CMV'}` : ''
+      }, ${data.library.length} frutas e ${data.bases.length} bases.`,
     });
   };
 

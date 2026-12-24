@@ -11,8 +11,10 @@ import type {
   BenchPreferences,
   BotanicalItem,
   CmvRecipeForm,
+  PreBatchFormState,
   SavedBatch,
   SavedCmvSheet,
+  SavedPreBatchRecipe,
 } from '../types/infusion';
 import {
   mergeMissingFactoryBases,
@@ -21,8 +23,10 @@ import {
   normalizeBenchPreferences,
   normalizeBotanicalItem,
   normalizeSavedBatch,
+  parseAndValidateBackupJson,
 } from './infusionMath';
 import { normalizeCmvRecipeForm, normalizeSavedCmvSheet } from './cmvMath';
+import { normalizePreBatchForm, normalizeSavedPreBatchRecipe } from './preBatchMath';
 
 export interface BenchDraft {
   form: BatchFormState;
@@ -32,6 +36,11 @@ export interface BenchDraft {
 export interface CmvDraft {
   form: CmvRecipeForm;
   editingSheetId: string | null;
+}
+
+export interface PreBatchDraft {
+  form: PreBatchFormState;
+  editingRecipeId: string | null;
 }
 
 export type UiDensityPreference = 'auto' | 'compact' | 'comfortable';
@@ -48,6 +57,8 @@ const STORAGE_KEYS = {
   UI_THEME: 'lagarto_ui_theme_v1',
   CMV_SHEETS: 'lagarto_cmv_sheets_v1',
   CMV_DRAFT: 'lagarto_cmv_draft_v1',
+  PREBATCH_RECIPES: 'lagarto_prebatch_recipes_v1',
+  PREBATCH_DRAFT: 'lagarto_prebatch_draft_v1',
 } as const;
 
 export function loadUiDensityFromStorage(): UiDensityPreference {
@@ -339,15 +350,83 @@ export function saveBatchesToStorage(batches: SavedBatch[]): boolean {
   }
 }
 
+export function loadPreBatchRecipesFromStorage(): SavedPreBatchRecipe[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.PREBATCH_RECIPES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const normalized: SavedPreBatchRecipe[] = [];
+    parsed.forEach((item, idx) => {
+      const norm = normalizeSavedPreBatchRecipe(item, `stored-pb-${idx + 1}`);
+      if (norm) normalized.push(norm);
+    });
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+export function savePreBatchRecipesToStorage(recipes: SavedPreBatchRecipe[]): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.PREBATCH_RECIPES, JSON.stringify(recipes));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadPreBatchDraftFromStorage(): PreBatchDraft | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.PREBATCH_DRAFT);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rec = parsed as Record<string, unknown>;
+    if (!rec.form || typeof rec.form !== 'object') return null;
+
+    const editingRecipeId =
+      typeof rec.editingRecipeId === 'string' && rec.editingRecipeId.trim()
+        ? rec.editingRecipeId.trim()
+        : null;
+
+    return {
+      form: normalizePreBatchForm(rec.form),
+      editingRecipeId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePreBatchDraftToStorage(draft: PreBatchDraft): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.PREBATCH_DRAFT, JSON.stringify(draft));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPreBatchDraftFromStorage(): boolean {
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.PREBATCH_DRAFT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function buildBackupPayload(
   library: BotanicalItem[],
   bases: BaseLiquidItem[],
   batches: SavedBatch[],
   preferences?: BenchPreferences,
-  cmvSheets?: SavedCmvSheet[]
+  cmvSheets?: SavedCmvSheet[],
+  preBatchRecipes?: SavedPreBatchRecipe[]
 ): BackupPayload {
   return {
-    version: 4,
+    version: 5,
     app: 'LAGARTO',
     exportedAt: new Date().toISOString(),
     library,
@@ -355,5 +434,35 @@ export function buildBackupPayload(
     batches,
     ...(preferences ? { preferences: normalizeBenchPreferences(preferences) } : {}),
     ...(cmvSheets ? { cmvSheets } : {}),
+    ...(preBatchRecipes ? { preBatchRecipes } : {}),
   };
+}
+
+export function parseFullBackupJson(rawJson: string):
+  | { ok: true; data: BackupPayload }
+  | { ok: false; error: string } {
+  const baseResult = parseAndValidateBackupJson(rawJson);
+  if (!baseResult.ok) return baseResult;
+
+  try {
+    const raw = JSON.parse(rawJson) as Record<string, unknown>;
+    if (Array.isArray(raw.preBatchRecipes)) {
+      const sanitizedPreBatch: SavedPreBatchRecipe[] = [];
+      raw.preBatchRecipes.forEach((item, idx) => {
+        const norm = normalizeSavedPreBatchRecipe(item, `pb-imp-${idx + 1}`);
+        if (norm) sanitizedPreBatch.push(norm);
+      });
+      return {
+        ok: true,
+        data: {
+          ...baseResult.data,
+          preBatchRecipes: sanitizedPreBatch,
+        },
+      };
+    }
+  } catch {
+    // baseResult already parsed JSON
+  }
+
+  return baseResult;
 }

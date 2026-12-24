@@ -5,6 +5,7 @@ import {
   BookOpen,
   Calculator,
   Coins,
+  FlaskRound,
   Moon,
   RotateCcw,
   Settings,
@@ -24,8 +25,10 @@ import type {
   BotanicalItem,
   CalculationResult,
   CmvRecipeForm,
+  PreBatchFormState,
   SavedBatch,
   SavedCmvSheet,
+  SavedPreBatchRecipe,
 } from './types/infusion';
 import {
   buildCmvFromInfusionBatch,
@@ -33,6 +36,13 @@ import {
   createInitialCmvForm,
   normalizeCmvRecipeForm,
 } from './utils/cmvMath';
+import {
+  buildCmvFromPreBatch,
+  buildSavedPreBatchRecipe,
+  calculatePreBatch,
+  createInitialPreBatchForm,
+  normalizePreBatchForm,
+} from './utils/preBatchMath';
 import {
   buildFruitsSummaryList,
   calculateInfusion,
@@ -49,6 +59,8 @@ import {
   loadCmvSheetsFromStorage,
   loadDraftFromStorage,
   loadLibraryFromStorage,
+  loadPreBatchDraftFromStorage,
+  loadPreBatchRecipesFromStorage,
   loadPreferencesFromStorage,
   loadUiDensityFromStorage,
   loadUiThemeFromStorage,
@@ -58,6 +70,8 @@ import {
   saveCmvSheetsToStorage,
   saveDraftToStorage,
   saveLibraryToStorage,
+  savePreBatchDraftToStorage,
+  savePreBatchRecipesToStorage,
   savePreferencesToStorage,
   saveUiDensityToStorage,
   saveUiThemeToStorage,
@@ -75,6 +89,8 @@ import { CmvTab } from './components/CmvTab';
 import { CompleteSheetContent } from './components/CompleteSheetContent';
 import { FruitLibraryTab } from './components/FruitLibraryTab';
 import { LagartoMark } from './components/LagartoMark';
+import { PreBatchHud } from './components/PreBatchHud';
+import { PreBatchTab } from './components/PreBatchTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SavedBatchesTab } from './components/SavedBatchesTab';
 import { SettingsAboutModal } from './components/SettingsAboutModal';
@@ -110,6 +126,13 @@ function cloneCmvForm(form: CmvRecipeForm): CmvRecipeForm {
   };
 }
 
+function clonePreBatchForm(form: PreBatchFormState): PreBatchFormState {
+  return {
+    ...form,
+    ingredients: form.ingredients.map((i) => ({ ...i })),
+  };
+}
+
 function formatBatchDisplayName(form: BatchFormState): string {
   const recipe = (form.recipeName ?? '').trim();
   const code = form.batchCode.trim();
@@ -127,6 +150,8 @@ function loadInitialBenchState() {
   const draft = loadDraftFromStorage();
   const cmvSheets = loadCmvSheetsFromStorage();
   const cmvDraft = loadCmvDraftFromStorage();
+  const preBatchRecipes = loadPreBatchRecipesFromStorage();
+  const preBatchDraft = loadPreBatchDraftFromStorage();
   const uiDensity = loadUiDensityFromStorage();
   const uiTheme = loadUiThemeFromStorage();
 
@@ -142,6 +167,13 @@ function loadInitialBenchState() {
       ? cmvDraft.editingSheetId
       : null;
 
+  const preBatchForm = preBatchDraft ? preBatchDraft.form : createInitialPreBatchForm();
+  const editingPreBatchId =
+    preBatchDraft?.editingRecipeId &&
+    preBatchRecipes.some((r) => r.id === preBatchDraft.editingRecipeId)
+      ? preBatchDraft.editingRecipeId
+      : null;
+
   return {
     library,
     bases,
@@ -152,6 +184,9 @@ function loadInitialBenchState() {
     cmvSheets,
     cmvForm,
     editingCmvId,
+    preBatchRecipes,
+    preBatchForm,
+    editingPreBatchId,
     uiDensity,
     uiTheme,
   };
@@ -183,6 +218,16 @@ export default function App() {
   const [cmvSheets, setCmvSheets] = useState<SavedCmvSheet[]>(initial.cmvSheets);
   const [justSavedCmv, setJustSavedCmv] = useState(false);
 
+  // Pre-Batch calculator state
+  const [preBatchForm, setPreBatchForm] = useState<PreBatchFormState>(initial.preBatchForm);
+  const [editingPreBatchId, setEditingPreBatchId] = useState<string | null>(
+    initial.editingPreBatchId
+  );
+  const [preBatchRecipes, setPreBatchRecipes] = useState<SavedPreBatchRecipe[]>(
+    initial.preBatchRecipes
+  );
+  const [justSavedPreBatch, setJustSavedPreBatch] = useState(false);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -190,12 +235,21 @@ export default function App() {
   const adaptiveLayout = useAdaptiveLayout(uiDensity);
   const resolvedTheme = useTheme(uiTheme);
 
-  // Auto-save bench & CMV drafts (debounced + iOS background flush)
+  // Auto-save bench, Pre-Batch & CMV drafts (debounced + iOS background flush)
   const latestDraftRef = useRef({ form, editingBatchId });
   latestDraftRef.current = { form, editingBatchId };
 
   const latestCmvDraftRef = useRef({ form: cmvForm, editingSheetId: editingCmvId });
   latestCmvDraftRef.current = { form: cmvForm, editingSheetId: editingCmvId };
+
+  const latestPreBatchDraftRef = useRef({
+    form: preBatchForm,
+    editingRecipeId: editingPreBatchId,
+  });
+  latestPreBatchDraftRef.current = {
+    form: preBatchForm,
+    editingRecipeId: editingPreBatchId,
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -212,9 +266,17 @@ export default function App() {
   }, [cmvForm, editingCmvId]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      savePreBatchDraftToStorage(latestPreBatchDraftRef.current);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [preBatchForm, editingPreBatchId]);
+
+  useEffect(() => {
     const flushAllDrafts = () => {
       saveDraftToStorage(latestDraftRef.current);
       saveCmvDraftToStorage(latestCmvDraftRef.current);
+      savePreBatchDraftToStorage(latestPreBatchDraftRef.current);
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -238,6 +300,7 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const result = useMemo(() => calculateInfusion(form), [form]);
   const cmvResult = useMemo(() => calculateCmv(cmvForm), [cmvForm]);
+  const preBatchResult = useMemo(() => calculatePreBatch(preBatchForm), [preBatchForm]);
 
   const editingBatch = useMemo(
     () => (editingBatchId ? batches.find((b) => b.id === editingBatchId) ?? null : null),
@@ -257,6 +320,22 @@ export default function App() {
   const editingCmvLabel = useMemo(
     () => (editingCmvSheet ? editingCmvSheet.form.name.trim() || 'Ficha sem nome' : null),
     [editingCmvSheet]
+  );
+
+  const editingPreBatchRecipe = useMemo(
+    () =>
+      editingPreBatchId
+        ? preBatchRecipes.find((r) => r.id === editingPreBatchId) ?? null
+        : null,
+    [editingPreBatchId, preBatchRecipes]
+  );
+
+  const editingPreBatchLabel = useMemo(
+    () =>
+      editingPreBatchRecipe
+        ? editingPreBatchRecipe.form.name.trim() || 'Pré-Batch sem nome'
+        : null,
+    [editingPreBatchRecipe]
   );
 
   const activePrintPayload: PrintPayload | null = useMemo(() => {
@@ -750,6 +829,130 @@ export default function App() {
     showSnackbar(`Lote "${imported.name}" aberto na calculadora de CMV.`);
   };
 
+  // Pre-Batch CRUD handlers
+  const handleSavePreBatchRecipe = () => {
+    const hasErrors = preBatchResult.issues.some((i) => i.severity === 'error');
+    if (hasErrors || (preBatchForm.name.trim() === '' && preBatchForm.ingredients.length === 0)) {
+      return;
+    }
+    const saved = buildSavedPreBatchRecipe(preBatchForm);
+    const next = [saved, ...preBatchRecipes];
+    setPreBatchRecipes(next);
+    if (!savePreBatchRecipesToStorage(next)) {
+      showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
+      return;
+    }
+    setJustSavedPreBatch(true);
+    window.setTimeout(() => setJustSavedPreBatch(false), 1800);
+    showSnackbar(`Pré-Batch "${saved.form.name.trim() || 'Sem nome'}" salvo.`);
+  };
+
+  const handleUpdatePreBatchRecipe = () => {
+    if (!editingPreBatchId) return;
+    const hasErrors = preBatchResult.issues.some((i) => i.severity === 'error');
+    if (hasErrors) return;
+    const updated = buildSavedPreBatchRecipe(preBatchForm, editingPreBatchId);
+    const next = preBatchRecipes.map((r) => (r.id === editingPreBatchId ? updated : r));
+    setPreBatchRecipes(next);
+    if (!savePreBatchRecipesToStorage(next)) {
+      showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
+      return;
+    }
+    setJustSavedPreBatch(true);
+    window.setTimeout(() => setJustSavedPreBatch(false), 1800);
+    showSnackbar(`Pré-Batch "${updated.form.name.trim() || 'Sem nome'}" atualizado.`);
+  };
+
+  const handleSavePreBatchRecipeAsCopy = () => {
+    const hasErrors = preBatchResult.issues.some((i) => i.severity === 'error');
+    if (hasErrors) return;
+    const copied = buildSavedPreBatchRecipe(preBatchForm);
+    const next = [copied, ...preBatchRecipes];
+    setPreBatchRecipes(next);
+    if (!savePreBatchRecipesToStorage(next)) {
+      showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
+      return;
+    }
+    setEditingPreBatchId(copied.id);
+    setJustSavedPreBatch(true);
+    window.setTimeout(() => setJustSavedPreBatch(false), 1800);
+    showSnackbar(`Nova cópia "${copied.form.name.trim() || 'Sem nome'}" salva.`);
+  };
+
+  const handleEditPreBatchRecipe = (recipe: SavedPreBatchRecipe) => {
+    setPreBatchForm(normalizePreBatchForm(recipe.form));
+    setEditingPreBatchId(recipe.id);
+    mainScrollRef.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  };
+
+  const handleDuplicatePreBatchRecipe = (recipe: SavedPreBatchRecipe) => {
+    const cloned = normalizePreBatchForm(recipe.form);
+    cloned.name = cloned.name ? `${cloned.name} (cópia)` : 'Cópia de pré-batch';
+    setPreBatchForm(cloned);
+    setEditingPreBatchId(null);
+    mainScrollRef.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+    showSnackbar('Receita carregada como novo pré-batch.');
+  };
+
+  const handleDeletePreBatchRecipe = (id: string) => {
+    const idx = preBatchRecipes.findIndex((r) => r.id === id);
+    if (idx === -1) return;
+    const removed = preBatchRecipes[idx];
+    const wasEditing = editingPreBatchId === id;
+    const next = preBatchRecipes.filter((r) => r.id !== id);
+    setPreBatchRecipes(next);
+    if (!savePreBatchRecipesToStorage(next)) {
+      showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
+      return;
+    }
+    if (wasEditing) {
+      setEditingPreBatchId(null);
+    }
+    showSnackbar(`Pré-Batch "${removed.form.name.trim() || 'Sem nome'}" excluído.`, {
+      undoLabel: 'Desfazer',
+      durationMs: 6000,
+      onUndo: () => {
+        setPreBatchRecipes((curr) => {
+          if (curr.some((r) => r.id === removed.id)) return curr;
+          const restored = [...curr];
+          restored.splice(Math.min(idx, restored.length), 0, removed);
+          if (!savePreBatchRecipesToStorage(restored)) {
+            showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
+          }
+          return restored;
+        });
+        if (wasEditing) setEditingPreBatchId(removed.id);
+      },
+    });
+  };
+
+  const handleClearPreBatchForm = () => {
+    const snapForm = clonePreBatchForm(preBatchForm);
+    const snapEditing = editingPreBatchId;
+    setPreBatchForm(createInitialPreBatchForm());
+    setEditingPreBatchId(null);
+    showSnackbar('Campos de Pré-Batch limpos.', {
+      undoLabel: 'Desfazer',
+      durationMs: 6000,
+      onUndo: () => {
+        setPreBatchForm(snapForm);
+        setEditingPreBatchId(snapEditing);
+      },
+    });
+  };
+
+  const handleSendPreBatchToCmv = (sourceForm: PreBatchFormState) => {
+    const imported = buildCmvFromPreBatch(sourceForm, bases, library);
+    setCmvForm(imported);
+    setEditingCmvId(null);
+    setActiveTab('cmv');
+    mainScrollRef.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+    showSnackbar(`"${imported.name}" enviado para a calculadora de CMV.`);
+  };
+
   // Desktop Ctrl/Cmd + S shortcut
   const saveActionRef = useRef<() => void>(() => {});
   saveActionRef.current =
@@ -757,14 +960,22 @@ export default function App() {
       ? editingCmvSheet
         ? handleUpdateCmvSheet
         : handleSaveCmvSheet
-      : editingBatch
-        ? handleUpdateBatch
-        : handleSaveBatch;
+      : activeTab === 'prebatch'
+        ? editingPreBatchRecipe
+          ? handleUpdatePreBatchRecipe
+          : handleSavePreBatchRecipe
+        : editingBatch
+          ? handleUpdateBatch
+          : handleSaveBatch;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        if ((activeTab !== 'calculadora' && activeTab !== 'cmv') || settingsOpen || mobileSheetOpen) {
+        if (
+          (activeTab !== 'calculadora' && activeTab !== 'cmv' && activeTab !== 'prebatch') ||
+          settingsOpen ||
+          mobileSheetOpen
+        ) {
           return;
         }
         e.preventDefault();
@@ -857,8 +1068,10 @@ export default function App() {
       preferences,
       batches,
       cmvSheets,
+      preBatchRecipes,
       editingBatchId,
       editingCmvId,
+      editingPreBatchId,
     };
 
     const nextLibrary =
@@ -874,6 +1087,10 @@ export default function App() {
       payload.cmvSheets !== undefined
         ? [...payload.cmvSheets].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
         : cmvSheets;
+    const nextPreBatchRecipes =
+      payload.preBatchRecipes !== undefined
+        ? [...payload.preBatchRecipes].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+        : preBatchRecipes;
 
     setLibrary(nextLibrary);
     setBases(nextBases);
@@ -886,13 +1103,19 @@ export default function App() {
       setCmvSheets(nextCmvSheets);
       setEditingCmvId(null);
     }
+    if (payload.preBatchRecipes !== undefined) {
+      setPreBatchRecipes(nextPreBatchRecipes);
+      setEditingPreBatchId(null);
+    }
 
     const savedAll =
       saveLibraryToStorage(nextLibrary) &&
       saveBasesToStorage(nextBases) &&
       (!payload.preferences || savePreferencesToStorage(nextPrefs)) &&
       saveBatchesToStorage(sortedBatches) &&
-      (payload.cmvSheets === undefined || saveCmvSheetsToStorage(nextCmvSheets));
+      (payload.cmvSheets === undefined || saveCmvSheetsToStorage(nextCmvSheets)) &&
+      (payload.preBatchRecipes === undefined ||
+        savePreBatchRecipesToStorage(nextPreBatchRecipes));
 
     if (!savedAll) {
       showSnackbar(STORAGE_WRITE_ERROR_MESSAGE);
@@ -912,13 +1135,16 @@ export default function App() {
           setPreferences(prevSnapshot.preferences);
           setBatches(prevSnapshot.batches);
           setCmvSheets(prevSnapshot.cmvSheets);
+          setPreBatchRecipes(prevSnapshot.preBatchRecipes);
           setEditingBatchId(prevSnapshot.editingBatchId);
           setEditingCmvId(prevSnapshot.editingCmvId);
+          setEditingPreBatchId(prevSnapshot.editingPreBatchId);
           saveLibraryToStorage(prevSnapshot.library);
           saveBasesToStorage(prevSnapshot.bases);
           savePreferencesToStorage(prevSnapshot.preferences);
           saveBatchesToStorage(prevSnapshot.batches);
           saveCmvSheetsToStorage(prevSnapshot.cmvSheets);
+          savePreBatchRecipesToStorage(prevSnapshot.preBatchRecipes);
         },
       }
     );
@@ -950,6 +1176,11 @@ export default function App() {
 
   const navItems: { id: AppTab; label: string; count?: number }[] = [
     { id: 'calculadora', label: 'Infusões' },
+    {
+      id: 'prebatch',
+      label: 'Pré-Batch',
+      count: preBatchRecipes.length > 0 ? preBatchRecipes.length : undefined,
+    },
     { id: 'cmv', label: 'CMV', count: cmvSheets.length > 0 ? cmvSheets.length : undefined },
     { id: 'biblioteca', label: 'Biblioteca', count: library.length + bases.length },
     { id: 'lotes', label: 'Lotes', count: batches.length },
@@ -958,6 +1189,10 @@ export default function App() {
   const cmvCanSave =
     (cmvForm.name.trim().length > 0 || cmvForm.ingredients.length > 0) &&
     !cmvResult.issues.some((i) => i.severity === 'error');
+
+  const preBatchCanSave =
+    (preBatchForm.name.trim().length > 0 || preBatchForm.ingredients.length > 0) &&
+    !preBatchResult.issues.some((i) => i.severity === 'error');
 
   return (
     <div className="lagarto-app-shell min-h-[100dvh] overflow-x-clip bg-paper text-ink flex flex-col">
@@ -976,17 +1211,17 @@ export default function App() {
                 LAGARTO
               </span>
               <span className="mt-0.5 text-[11px] font-sans font-medium text-muted leading-tight whitespace-nowrap">
-                Infusões &amp; CMV
+                Infusões · Pré-Batch · CMV
               </span>
             </span>
           </button>
 
           {/* Desktop Navigation + Quick Actions */}
-          <div className="hidden md:flex items-center gap-5 ml-auto">
+          <div className="hidden md:flex items-center gap-4 lg:gap-5 ml-auto">
             <nav
               aria-label="Navegação principal"
               role="tablist"
-              className="flex items-center gap-5"
+              className="flex items-center gap-4 lg:gap-5"
             >
               {navItems.map((tab) => {
                 const active = activeTab === tab.id;
@@ -1112,6 +1347,15 @@ export default function App() {
         />
       )}
 
+      {activeTab === 'prebatch' && (
+        <PreBatchHud
+          result={preBatchResult}
+          canSave={preBatchCanSave}
+          isEditing={editingPreBatchRecipe !== null}
+          onQuickSave={editingPreBatchRecipe ? handleUpdatePreBatchRecipe : handleSavePreBatchRecipe}
+        />
+      )}
+
       {activeTab === 'cmv' && (
         <CmvHud
           result={cmvResult}
@@ -1128,6 +1372,8 @@ export default function App() {
       >
         {activeTab === 'calculadora' ? (
           <h1 className="sr-only">LAGARTO | Calculadora de Infusões</h1>
+        ) : activeTab === 'prebatch' ? (
+          <h1 className="sr-only">LAGARTO | Calculadora de Pré-Batch</h1>
         ) : activeTab === 'cmv' ? (
           <h1 className="sr-only">LAGARTO | Calculadora de CMV de Bebidas</h1>
         ) : (
@@ -1160,6 +1406,34 @@ export default function App() {
             onPrintSheet={() => triggerPrint()}
             onNotify={(msg) => showSnackbar(msg)}
             justSaved={justSaved}
+          />
+        )}
+
+        {activeTab === 'prebatch' && (
+          <PreBatchTab
+            form={preBatchForm}
+            setForm={setPreBatchForm}
+            result={preBatchResult}
+            recipes={preBatchRecipes}
+            editingRecipeLabel={editingPreBatchLabel}
+            bases={bases}
+            savedBatches={batches}
+            brandName={preferences.brandName}
+            onSaveRecipe={handleSavePreBatchRecipe}
+            onUpdateRecipe={handleUpdatePreBatchRecipe}
+            onSaveRecipeAsCopy={handleSavePreBatchRecipeAsCopy}
+            onEditRecipe={handleEditPreBatchRecipe}
+            onDuplicateRecipe={handleDuplicatePreBatchRecipe}
+            onDeleteRecipe={handleDeletePreBatchRecipe}
+            onExitEditMode={() => {
+              setEditingPreBatchId(null);
+              setPreBatchForm(createInitialPreBatchForm());
+              showSnackbar('Modo edição Pré-Batch encerrado.');
+            }}
+            onClearForm={handleClearPreBatchForm}
+            onSendToCmv={handleSendPreBatchToCmv}
+            onNotify={(msg) => showSnackbar(msg)}
+            justSaved={justSavedPreBatch}
           />
         )}
 
@@ -1212,6 +1486,7 @@ export default function App() {
           <SavedBatchesTab
             batches={batches}
             cmvSheets={cmvSheets}
+            preBatchRecipes={preBatchRecipes}
             library={library}
             bases={bases}
             preferences={preferences}
@@ -1254,14 +1529,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile 4-Tab Bottom Navigation */}
+      {/* Mobile 5-Tab Bottom Navigation */}
       <nav
         aria-label="Navegação inferior"
         role="tablist"
         className="lagarto-mobile-tabbar no-print md:hidden shrink-0 z-30 bg-card border-t border-hairline pb-safe"
       >
         <div
-          className="grid grid-cols-4 h-[56px]"
+          className="grid grid-cols-5 h-[58px]"
           style={{
             paddingLeft: 'env(safe-area-inset-left, 0px)',
             paddingRight: 'env(safe-area-inset-right, 0px)',
@@ -1278,8 +1553,23 @@ export default function App() {
                 : 'text-muted'
             }`}
           >
-            <Calculator className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none whitespace-nowrap">Infusões</span>
+            <Calculator className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] leading-none whitespace-nowrap">Infusões</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'prebatch'}
+            onClick={() => handleTabChange('prebatch')}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-1 border-l border-hairline/60 transition-colors cursor-pointer ${
+              activeTab === 'prebatch'
+                ? 'text-accent font-semibold bg-accent-soft/55'
+                : 'text-muted'
+            }`}
+          >
+            <FlaskRound className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] leading-none whitespace-nowrap">Pré-Batch</span>
           </button>
 
           <button
@@ -1291,8 +1581,8 @@ export default function App() {
               activeTab === 'cmv' ? 'text-accent font-semibold bg-accent-soft/55' : 'text-muted'
             }`}
           >
-            <Coins className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none whitespace-nowrap">CMV</span>
+            <Coins className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] leading-none whitespace-nowrap">CMV</span>
           </button>
 
           <button
@@ -1306,8 +1596,8 @@ export default function App() {
                 : 'text-muted'
             }`}
           >
-            <BookOpen className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none whitespace-nowrap">Biblioteca</span>
+            <BookOpen className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] leading-none whitespace-nowrap">Biblioteca</span>
           </button>
 
           <button
@@ -1319,8 +1609,8 @@ export default function App() {
               activeTab === 'lotes' ? 'text-accent font-semibold bg-accent-soft/55' : 'text-muted'
             }`}
           >
-            <Archive className="w-5 h-5" aria-hidden="true" />
-            <span className="text-[11px] leading-none whitespace-nowrap">
+            <Archive className="w-[18px] h-[18px]" aria-hidden="true" />
+            <span className="text-[10px] leading-none whitespace-nowrap">
               Lotes ({batches.length})
             </span>
           </button>
