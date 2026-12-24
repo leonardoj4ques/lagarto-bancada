@@ -449,40 +449,73 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
               />
             </div>
 
-            {/* Name + Glass/Garnish */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Cocktail Name */}
+            <div>
+              <label
+                htmlFor="prebatch-name"
+                className="block text-xs font-medium text-ink mb-1.5"
+              >
+                Nome do drinque / coquetel
+              </label>
+              <input
+                id="prebatch-name"
+                type="text"
+                value={form.name}
+                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder="Ex.: Whiskey Sour, Negroni, Fitzgerald"
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline text-base text-ink placeholder:text-muted/70 focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            {/* Separate Glass, Ice, and Garnish fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label
-                  htmlFor="prebatch-name"
+                  htmlFor="prebatch-glass"
                   className="block text-xs font-medium text-ink mb-1.5"
                 >
-                  Nome do drinque / coquetel
+                  Copo / taça (opcional)
                 </label>
                 <input
-                  id="prebatch-name"
+                  id="prebatch-glass"
                   type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Ex.: Whiskey Sour, Negroni, Fitzgerald"
+                  value={form.glass}
+                  onChange={(e) => setForm((prev) => ({ ...prev, glass: e.target.value }))}
+                  placeholder="Ex.: Copo baixo, Taça Coupe"
                   className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline text-base text-ink placeholder:text-muted/70 focus:outline-none focus:border-accent"
                 />
               </div>
 
               <div>
                 <label
-                  htmlFor="prebatch-glass"
+                  htmlFor="prebatch-ice"
                   className="block text-xs font-medium text-ink mb-1.5"
                 >
-                  Copo, gelo e guarnição (opcional)
+                  Gelo (opcional)
                 </label>
                 <input
-                  id="prebatch-glass"
+                  id="prebatch-ice"
                   type="text"
-                  value={form.glassAndGarnish}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, glassAndGarnish: e.target.value }))
-                  }
-                  placeholder="Ex.: Copo baixo · gelo grande · casca de laranja"
+                  value={form.ice}
+                  onChange={(e) => setForm((prev) => ({ ...prev, ice: e.target.value }))}
+                  placeholder="Ex.: Gelo grande, Sem gelo"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline text-base text-ink placeholder:text-muted/70 focus:outline-none focus:border-accent"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prebatch-garnish"
+                  className="block text-xs font-medium text-ink mb-1.5"
+                >
+                  Guarnição (opcional)
+                </label>
+                <input
+                  id="prebatch-garnish"
+                  type="text"
+                  value={form.garnish}
+                  onChange={(e) => setForm((prev) => ({ ...prev, garnish: e.target.value }))}
+                  placeholder="Ex.: Twist de laranja, Limão"
                   className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-elevated border border-hairline text-base text-ink placeholder:text-muted/70 focus:outline-none focus:border-accent"
                 />
               </div>
@@ -1305,16 +1338,30 @@ export const PreBatchTab: React.FC<PreBatchTabProps> = ({
             </div>
 
             {/* Finishing info */}
-            {(form.method.trim() || form.glassAndGarnish.trim() || result.totalDrinkVolumeMl > 0) && (
+            {(form.method.trim() ||
+              form.glass.trim() ||
+              form.ice.trim() ||
+              form.garnish.trim() ||
+              result.totalDrinkVolumeMl > 0) && (
               <div className="rounded-xl bg-elevated border border-hairline px-3.5 py-2.5 text-xs text-muted space-y-1">
                 {form.method.trim() && (
                   <p>
                     <strong className="text-ink">Preparo:</strong> {form.method.trim()}
                   </p>
                 )}
-                {form.glassAndGarnish.trim() && (
+                {form.glass.trim() && (
                   <p>
-                    <strong className="text-ink">Serviço:</strong> {form.glassAndGarnish.trim()}
+                    <strong className="text-ink">Copo:</strong> {form.glass.trim()}
+                  </p>
+                )}
+                {form.ice.trim() && (
+                  <p>
+                    <strong className="text-ink">Gelo:</strong> {form.ice.trim()}
+                  </p>
+                )}
+                {form.garnish.trim() && (
+                  <p>
+                    <strong className="text-ink">Guarnição:</strong> {form.garnish.trim()}
                   </p>
                 )}
                 {result.totalDrinkVolumeMl > 0 && (

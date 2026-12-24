@@ -115,6 +115,9 @@ test('buildCmvFromPreBatch and formatPreBatchSheetText keep both bottle and fres
   assert.match(text, /2\. SERVIÇO NO BALCÃO/);
   assert.match(text, /Adicionar separado na hora:/);
   assert.match(text, /Suco de limão tahiti fresco/);
+  assert.match(text, /Copo: Copo baixo/);
+  assert.match(text, /Gelo: Gelo grande/);
+  assert.match(text, /Guarnição: Cereja ou casca de laranja/);
 
   const cmv = buildCmvFromPreBatch(whiskeySour, DEFAULT_BASES, DEFAULT_BOTANICALS);
   assert.equal(cmv.mode, 'drinque');
@@ -123,13 +126,23 @@ test('buildCmvFromPreBatch and formatPreBatchSheetText keep both bottle and fres
   assert.equal(cmv.ingredients[2].unit, 'ml'); // 2 dashes -> 1,6 ml
   assert.equal(cmv.ingredients[2].quantity, '1,6');
 
-  const normalized = normalizePreBatchForm({ name: 'Teste', targetMode: 'invalid' });
+  const normalized = normalizePreBatchForm({
+    name: 'Teste',
+    targetMode: 'invalid',
+    glassAndGarnish: 'Taça Coupe · Sem gelo · Twist de limão',
+  });
   assert.equal(normalized.name, 'Teste');
   assert.equal(normalized.targetMode, 'bottle');
+  assert.equal(normalized.glass, 'Taça Coupe');
+  assert.equal(normalized.ice, 'Sem gelo');
+  assert.equal(normalized.garnish, 'Twist de limão');
 
   const initial = createInitialPreBatchForm();
   assert.equal(initial.name, '');
   assert.equal(initial.method, '');
+  assert.equal(initial.glass, '');
+  assert.equal(initial.ice, '');
+  assert.equal(initial.garnish, '');
   assert.equal(initial.ingredients.length, 0);
   const initialCalc = calculatePreBatch(initial);
   assert.equal(initialCalc.hasValidBatch, false);

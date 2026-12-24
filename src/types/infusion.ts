@@ -238,7 +238,9 @@ export interface PreBatchIngredientEntry {
 export interface PreBatchFormState {
   name: string;
   method: string;
-  glassAndGarnish: string;
+  glass: string;
+  ice: string;
+  garnish: string;
   ingredients: PreBatchIngredientEntry[];
   targetMode: PreBatchTargetMode;
   bottleVolumeMl: string;

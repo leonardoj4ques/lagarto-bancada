@@ -49,7 +49,9 @@ export function createInitialPreBatchForm(): PreBatchFormState {
   return {
     name: '',
     method: '',
-    glassAndGarnish: '',
+    glass: '',
+    ice: '',
+    garnish: '',
     ingredients: [],
     targetMode: 'bottle',
     bottleVolumeMl: '750',
@@ -76,7 +78,9 @@ export const PRE_BATCH_TEMPLATES: PreBatchTemplate[] = [
     build: () => ({
       name: 'Whiskey Sour',
       method: 'Batido com gelo',
-      glassAndGarnish: 'Copo baixo · gelo grande · cereja ou casca de laranja',
+      glass: 'Copo baixo',
+      ice: 'Gelo grande',
+      garnish: 'Cereja ou casca de laranja',
       ingredients: [
         createPreBatchIngredient({ name: 'Bourbon Whiskey', quantity: '60', unit: 'ml', inPreBatch: true, abvPercent: '40' }),
         createPreBatchIngredient({ name: 'Xarope simples (1:1)', quantity: '20', unit: 'ml', inPreBatch: true, abvPercent: '0' }),
@@ -100,7 +104,9 @@ export const PRE_BATCH_TEMPLATES: PreBatchTemplate[] = [
     build: () => ({
       name: 'Negroni da Casa',
       method: 'Mexido com gelo',
-      glassAndGarnish: 'Copo baixo · gelo grande · twist de laranja bahia',
+      glass: 'Copo baixo',
+      ice: 'Gelo grande',
+      garnish: 'Twist de laranja bahia',
       ingredients: [
         createPreBatchIngredient({ name: 'Gin London Dry', quantity: '30', unit: 'ml', inPreBatch: true, abvPercent: '43' }),
         createPreBatchIngredient({ name: 'Campari', quantity: '30', unit: 'ml', inPreBatch: true, abvPercent: '28.5' }),
@@ -122,7 +128,9 @@ export const PRE_BATCH_TEMPLATES: PreBatchTemplate[] = [
     build: () => ({
       name: 'Fitzgerald',
       method: 'Batido com gelo',
-      glassAndGarnish: 'Copo baixo · gelo grande · fatia de limão siciliano',
+      glass: 'Copo baixo',
+      ice: 'Gelo grande',
+      garnish: 'Fatia de limão siciliano',
       ingredients: [
         createPreBatchIngredient({ name: 'Gin London Dry', quantity: '50', unit: 'ml', inPreBatch: true, abvPercent: '43' }),
         createPreBatchIngredient({ name: 'Xarope simples (1:1)', quantity: '20', unit: 'ml', inPreBatch: true, abvPercent: '0' }),
@@ -145,7 +153,9 @@ export const PRE_BATCH_TEMPLATES: PreBatchTemplate[] = [
     build: () => ({
       name: 'Gin Tônica Botânico',
       method: 'Montado com gelo',
-      glassAndGarnish: 'Taça balão · bastante gelo · rodela cítrica',
+      glass: 'Taça balão',
+      ice: 'Bastante gelo em cubos',
+      garnish: 'Rodela cítrica',
       ingredients: [
         createPreBatchIngredient({ name: 'Gin infusionado', quantity: '50', unit: 'ml', inPreBatch: true, abvPercent: '38' }),
         createPreBatchIngredient({ name: 'Cordial / xarope cítrico', quantity: '15', unit: 'ml', inPreBatch: true, abvPercent: '0' }),
@@ -580,8 +590,14 @@ export function formatPreBatchSheetText(
   if (form.method.trim()) {
     lines.push(`Preparo: ${form.method.trim()}`);
   }
-  if (form.glassAndGarnish.trim()) {
-    lines.push(`Copo / guarnição: ${form.glassAndGarnish.trim()}`);
+  if (form.glass.trim()) {
+    lines.push(`Copo: ${form.glass.trim()}`);
+  }
+  if (form.ice.trim()) {
+    lines.push(`Gelo: ${form.ice.trim()}`);
+  }
+  if (form.garnish.trim()) {
+    lines.push(`Guarnição: ${form.garnish.trim()}`);
   }
   if (form.notes.trim()) {
     lines.push(`Notas: ${form.notes.trim()}`);
@@ -640,10 +656,27 @@ export function normalizePreBatchForm(raw: unknown): PreBatchFormState {
         .filter((x): x is PreBatchIngredientEntry => x !== null)
     : base.ingredients;
 
+  let glass = typeof obj.glass === 'string' ? obj.glass : '';
+  let ice = typeof obj.ice === 'string' ? obj.ice : '';
+  let garnish = typeof obj.garnish === 'string' ? obj.garnish : '';
+
+  // Backward-compatible migration for recipes saved with the combined glassAndGarnish field
+  if (!glass && !ice && !garnish && typeof obj.glassAndGarnish === 'string' && obj.glassAndGarnish.trim()) {
+    const parts = obj.glassAndGarnish
+      .split('·')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    glass = parts[0] ?? '';
+    ice = parts[1] ?? '';
+    garnish = parts.slice(2).join(' · ');
+  }
+
   return {
     name: typeof obj.name === 'string' ? obj.name : '',
     method: typeof obj.method === 'string' ? obj.method : '',
-    glassAndGarnish: typeof obj.glassAndGarnish === 'string' ? obj.glassAndGarnish : '',
+    glass,
+    ice,
+    garnish,
     ingredients,
     targetMode,
     bottleVolumeMl:

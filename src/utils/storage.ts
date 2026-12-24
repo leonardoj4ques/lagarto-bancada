@@ -394,7 +394,9 @@ export function loadPreBatchDraftFromStorage(): PreBatchDraft | null {
     const isUntouchedLegacyExample =
       editingRecipeId === null &&
       form.name.trim() === '' &&
-      form.glassAndGarnish.trim() === '' &&
+      form.glass.trim() === '' &&
+      form.ice.trim() === '' &&
+      form.garnish.trim() === '' &&
       form.notes.trim() === '' &&
       form.ingredients.length === 3 &&
       form.ingredients[0]?.id === 'pb-init-1' &&
