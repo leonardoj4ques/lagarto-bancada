@@ -1,7 +1,7 @@
 # LAGARTO | Infusões & CMV
 Aplicativo de bancada e caderno técnico para produção artesanal de infusões, licores, pré-bateladas e controle financeiro de CMV de bebidas. Funciona como PWA instalável em celulares, tablets e computadores, com operação 100% offline após o primeiro acesso.
 
-**App em produção:** https://lagarto-bancada.vercel.app
+**App em produção:** https://lagarto-bar.vercel.app
 
 ## Recursos principais
 * **Calculadora de Infusões:** estima teor alcoólico final (% v/v), dulçor adicionado (g/L), composição visual do volume, escalonamento de receitas e ajuste reverso para meta de graduação.
