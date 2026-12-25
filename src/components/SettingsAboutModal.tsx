@@ -427,6 +427,12 @@ export const SettingsAboutModal: React.FC<SettingsAboutModalProps> = ({
                     sólido e xaropes adicionados.
                   </li>
                   <li>
+                    <strong className="text-ink">Pré-Batch:</strong> dimensiona receitas por
+                    tamanho de garrafa ou número de doses, separando os líquidos da garrafa dos
+                    insumos frescos adicionados no serviço, com pré-diluição opcional e indicação
+                    de segurança para freezer.
+                  </li>
+                  <li>
                     <strong className="text-ink">CMV de bebidas:</strong> calcula o custo real por
                     dose ou garrafa considerando preço de compra, tamanho da embalagem, fator de
                     perda, guarnição ou embalagem, lucro bruto e preço sugerido pela meta de CMV.
@@ -449,20 +455,23 @@ export const SettingsAboutModal: React.FC<SettingsAboutModalProps> = ({
                 </p>
               </section>
 
-              {/* Privacidade e offline */}
+              {/* Privacidade, offline e nuvem */}
               <section
-                aria-label="Privacidade e uso offline"
+                aria-label="Privacidade, uso offline e nuvem"
                 className="pt-4 border-t border-hairline space-y-1.5"
               >
                 <h3 className="font-display text-lg font-bold uppercase tracking-[0.04em] text-ink">
-                  Privacidade e uso offline
+                  Privacidade, offline e nuvem
                 </h3>
                 <p className="text-xs sm:text-sm text-muted">
-                  O aplicativo funciona 100% localmente no seu navegador (via{' '}
-                  <span className="font-mono text-ink">localStorage</span>), sem contas, servidores
-                  externos ou coleta de dados. Para proteger seus lotes, biblioteca e fichas de CMV,
-                  exporte um backup <span className="font-mono text-ink">.json</span> periodicamente
-                  na aba <strong className="text-ink">Lotes</strong>.
+                  O aplicativo funciona offline-first no seu navegador (via{' '}
+                  <span className="font-mono text-ink">localStorage</span>), sem exigir conta.
+                  Se quiser sincronizar entre aparelhos ou compartilhar a bancada no{' '}
+                  <strong className="text-ink">Modo Equipe / Bar</strong>, você pode entrar com sua
+                  conta Google (Firebase Auth e Cloud Firestore) mantendo controle de acesso ao CMV
+                  para bartenders. Você também pode exportar backups{' '}
+                  <span className="font-mono text-ink">.json</span> na aba{' '}
+                  <strong className="text-ink">Lotes</strong>.
                 </p>
               </section>
 
@@ -501,7 +510,9 @@ export const SettingsAboutModal: React.FC<SettingsAboutModalProps> = ({
 
               {/* Créditos */}
               <footer className="pt-4 border-t border-hairline flex items-center justify-between gap-3">
-                <p className="font-mono text-xs text-muted">v2.0 · LAGARTO Infusões e CMV</p>
+                <p className="font-mono text-xs text-muted">
+                  v2.0 · LAGARTO Infusões, Pré-Batch e CMV
+                </p>
                 <button
                   type="button"
                   onClick={onClose}
