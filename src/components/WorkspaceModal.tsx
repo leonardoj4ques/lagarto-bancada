@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Building2,
@@ -117,6 +117,19 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   const [inviteInput, setInviteInput] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [signedOutChoice, setSignedOutChoice] = useState<'local' | 'personal' | 'team'>('personal');
+  const [pendingTeamFlow, setPendingTeamFlow] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setPendingTeamFlow(false);
+      return;
+    }
+    if (user && pendingTeamFlow) {
+      setPanelMode('create');
+      setPendingTeamFlow(false);
+    }
+  }, [open, user, pendingTeamFlow]);
 
   if (!open) return null;
 
@@ -234,38 +247,128 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
           {!user ? (
             /* SIGNED OUT VIEW */
             <div className="space-y-4">
-              <div className="rounded-xl bg-elevated border border-hairline p-4 space-y-2">
-                <div className="flex items-center gap-2 text-ink font-semibold text-sm">
-                  <Smartphone className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
-                  <span>Você está no modo local (sem login)</span>
-                </div>
-                <p className="text-xs text-muted leading-relaxed">
-                  Você pode continuar usando todas as calculadoras sem criar conta. Seus dados ficam salvos apenas neste aparelho e privados para você.
-                </p>
-              </div>
+              <div
+                role="radiogroup"
+                aria-label="Escolha como deseja usar o LAGARTO"
+                className="space-y-2.5"
+              >
+                <span className="block text-[11px] font-mono uppercase tracking-[0.06em] text-muted">
+                  Escolha como deseja usar
+                </span>
 
-              <div className="space-y-2.5">
-                <div className="rounded-xl border border-hairline bg-card p-3.5 flex items-start gap-3">
-                  <Cloud className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <span className="block text-xs font-bold text-ink">
-                      Sincronização individual
-                    </span>
-                    <span className="block text-xs text-muted mt-0.5">
-                      Acesse seus lotes, pré-batches, biblioteca e CMV no celular e no computador com backup automático e modo offline.
-                    </span>
+                {/* Option 1: Local Mode */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={signedOutChoice === 'local'}
+                  onClick={() => setSignedOutChoice('local')}
+                  className={`w-full min-h-[56px] rounded-xl border p-3.5 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer ${
+                    signedOutChoice === 'local'
+                      ? 'border-accent bg-accent-soft/65'
+                      : 'border-hairline bg-elevated/60 hover:border-strong hover:bg-elevated'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Smartphone className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-ink">
+                        <span>Modo local (sem login)</span>
+                        <span className="px-2 py-0.5 rounded-full bg-card border border-hairline text-[10px] font-mono font-normal text-muted">
+                          Ativo agora
+                        </span>
+                      </span>
+                      <span className="block text-xs text-muted leading-relaxed mt-0.5">
+                        Continue usando todas as calculadoras sem criar conta. Seus dados ficam salvos apenas neste aparelho e privados para você.
+                      </span>
+                    </div>
                   </div>
-                </div>
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                      signedOutChoice === 'local'
+                        ? 'bg-accent text-accent-ink'
+                        : 'border-2 border-strong/70'
+                    }`}
+                  >
+                    {signedOutChoice === 'local' && <Check className="w-3 h-3" />}
+                  </span>
+                </button>
 
-                <div className="rounded-xl border border-hairline bg-card p-3.5 flex items-start gap-3">
-                  <Users className="w-4 h-4 text-botanic shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <span className="block text-xs font-bold text-ink">Modo Equipe / Bar</span>
-                    <span className="block text-xs text-muted mt-0.5">
-                      Crie o espaço do seu bar, convide bartenders com código e escolha se a equipe pode ver/editar custos e CMV.
-                    </span>
+                {/* Option 2: Individual Cloud Sync */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={signedOutChoice === 'personal'}
+                  onClick={() => setSignedOutChoice('personal')}
+                  className={`w-full min-h-[56px] rounded-xl border p-3.5 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer ${
+                    signedOutChoice === 'personal'
+                      ? 'border-accent bg-accent-soft/65'
+                      : 'border-hairline bg-elevated/60 hover:border-strong hover:bg-elevated'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Cloud className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-ink">
+                        <span>Sincronização individual</span>
+                        <span className="px-2 py-0.5 rounded-full bg-card border border-hairline text-[10px] font-mono font-normal text-muted">
+                          Conta Google
+                        </span>
+                      </span>
+                      <span className="block text-xs text-muted leading-relaxed mt-0.5">
+                        Acesse seus lotes, pré-batches, biblioteca e CMV no celular e no computador com backup automático e modo offline.
+                      </span>
+                    </div>
                   </div>
-                </div>
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                      signedOutChoice === 'personal'
+                        ? 'bg-accent text-accent-ink'
+                        : 'border-2 border-strong/70'
+                    }`}
+                  >
+                    {signedOutChoice === 'personal' && <Check className="w-3 h-3" />}
+                  </span>
+                </button>
+
+                {/* Option 3: Team / Bar Mode */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={signedOutChoice === 'team'}
+                  onClick={() => setSignedOutChoice('team')}
+                  className={`w-full min-h-[56px] rounded-xl border p-3.5 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer ${
+                    signedOutChoice === 'team'
+                      ? 'border-accent bg-accent-soft/65'
+                      : 'border-hairline bg-elevated/60 hover:border-strong hover:bg-elevated'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Users className="w-4 h-4 text-botanic shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-ink">
+                        <span>Modo Equipe / Bar</span>
+                        <span className="px-2 py-0.5 rounded-full bg-card border border-hairline text-[10px] font-mono font-normal text-muted">
+                          Conta Google
+                        </span>
+                      </span>
+                      <span className="block text-xs text-muted leading-relaxed mt-0.5">
+                        Crie o espaço do seu bar, convide bartenders com código e escolha se a equipe pode ver/editar custos e CMV.
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                      signedOutChoice === 'team'
+                        ? 'bg-accent text-accent-ink'
+                        : 'border-2 border-strong/70'
+                    }`}
+                  >
+                    {signedOutChoice === 'team' && <Check className="w-3 h-3" />}
+                  </span>
+                </button>
               </div>
 
               {signInError && (
@@ -277,19 +380,37 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={authLoading || busyAction === 'signin'}
-                onClick={() => runAction('signin', onSignIn)}
-                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-accent text-accent-ink hover:bg-accent-hover disabled:opacity-50 text-sm font-mono font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  {busyAction === 'signin' ? 'Conectando...' : 'Entrar com Google'}
-                </span>
-              </button>
+              {signedOutChoice === 'local' ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-elevated border border-strong text-ink hover:border-accent text-sm font-mono font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Check className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+                  <span>Continuar no modo local</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authLoading || busyAction === 'signin'}
+                  onClick={() => {
+                    setPendingTeamFlow(signedOutChoice === 'team');
+                    void runAction('signin', onSignIn);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-accent text-accent-ink hover:bg-accent-hover disabled:opacity-50 text-sm font-mono font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {busyAction === 'signin'
+                      ? 'Conectando...'
+                      : signedOutChoice === 'team'
+                        ? 'Entrar com Google · Equipe / Bar'
+                        : 'Entrar com Google · Individual'}
+                  </span>
+                </button>
+              )}
 
-              {(embedded || showExternalSignInLink) && (
+              {(embedded || showExternalSignInLink) && signedOutChoice !== 'local' && (
                 <a
                   href={getStandaloneSignInUrl()}
                   target="_blank"
